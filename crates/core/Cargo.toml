@@ -1,0 +1,20 @@
+[package]
+name = "obsidian-agent-core"
+description = "Shared protocol, path, hashing, ignore and merge logic for obsidian-agent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+blake3.workspace = true
+diffy.workspace = true
+globset.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

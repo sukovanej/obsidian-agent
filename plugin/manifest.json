@@ -1,0 +1,9 @@
+{
+  "id": "obsidian-agent",
+  "name": "obsidian-agent sync",
+  "version": "0.1.0",
+  "minAppVersion": "1.8.7",
+  "description": "Syncs this vault with your obsidian-agent server, so Claude and your other devices see the same notes.",
+  "author": "Milan Suk",
+  "isDesktopOnly": false
+}

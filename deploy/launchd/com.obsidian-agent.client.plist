@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Copy to ~/Library/LaunchAgents/, fill in the values, then:
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.obsidian-agent.client.plist
+  Logs go to /tmp/obsidian-agent.log.
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.obsidian-agent.client</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/local/bin/obsidian-agent</string>
+		<string>client</string>
+		<string>--vault</string>
+		<string>/Users/YOU/Library/Mobile Documents/iCloud~md~obsidian/Documents/VAULT</string>
+		<string>--server</string>
+		<string>https://vault.example.com</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>OA_SYNC_API_KEY</key>
+		<string>REPLACE_ME</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>/tmp/obsidian-agent.log</string>
+	<key>StandardErrorPath</key>
+	<string>/tmp/obsidian-agent.log</string>
+</dict>
+</plist>

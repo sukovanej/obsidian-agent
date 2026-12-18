@@ -1,0 +1,8 @@
+/target
+/data
+*.db
+.DS_Store
+mise.local.toml
+/plugin/node_modules
+/plugin/dist
+/plugin/wasm

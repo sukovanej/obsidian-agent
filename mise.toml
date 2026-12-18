@@ -1,0 +1,181 @@
+# Pinned tools and tasks for working on obsidian-agent.
+# `mise install` sets everything up; `mise tasks` lists what you can run.
+
+[tools]
+rust = { version = "1.100.1", components = "rustfmt,clippy", targets = "x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,wasm32-unknown-unknown" }
+zig = "0.15.2"
+"github:rust-cross/cargo-zigbuild" = "0.25.0"
+shellcheck = "0.11.0"
+# Obsidian plugin. The wasm-bindgen CLI must match the crate version in
+# crates/wasm/Cargo.toml exactly.
+node = "26.15.1"
+"github:wasm-bindgen/wasm-bindgen" = "0.2.130"
+"aqua:biomejs/biome" = "2.6.11"
+
+[env]
+# Linux target of the droplet binary. DigitalOcean droplets are x86_64; set
+# aarch64-unknown-linux-musl in mise.local.toml for an ARM server.
+OA_SERVER_TARGET = "{{ get_env(name='OA_SERVER_TARGET', default='x86_64-unknown-linux-musl') }}"
+
+[tasks.fmt]
+description = "Format all Rust code"
+run = "cargo fmt --all"
+
+[tasks."fmt:check"]
+description = "Fail if any Rust code isn't formatted"
+run = "cargo fmt --all -- --check"
+
+[tasks.lint]
+description = "Clippy on every crate and target, warnings are errors"
+run = "cargo clippy --workspace --all-targets --locked -- -D warnings"
+
+[tasks.test]
+description = "Run all tests"
+run = "cargo test --workspace --locked"
+
+[tasks.doc]
+description = "Build docs, warnings are errors"
+env = { RUSTDOCFLAGS = "-D warnings" }
+run = "cargo doc --workspace --no-deps --locked"
+
+[tasks."lint:no-inline-tests"]
+description = "Fail if a test module is in src/ instead of tests/"
+run = '''
+if grep -rnE '#\[cfg\(test\)\]|#\[(tokio::)?test\]' crates/*/src; then
+  echo "error: tests belong in crates/<crate>/tests/, not in src/" >&2
+  exit 1
+fi
+'''
+
+[tasks."lint:shell"]
+description = "Shellcheck the deploy scripts"
+run = "shellcheck deploy/*.sh"
+
+[tasks.check]
+description = "Everything CI runs"
+depends = ["lint:no-inline-tests", "lint:shell", "fmt:check", "lint", "doc", "plugin:lint", "plugin:test"]
+run = "cargo test --workspace --locked"
+
+[tasks."build:server"]
+description = "Build a static Linux binary for the droplet"
+run = "cargo zigbuild --release --locked --target $OA_SERVER_TARGET -p obsidian-agent"
+
+# Obsidian plugin (plugin/). The engine is TypeScript around the Rust core,
+# compiled to WebAssembly and inlined into dist/main.js.
+
+[tasks."plugin:wasm"]
+description = "Compile the core crate to WebAssembly for the plugin"
+sources = ["Cargo.lock", "crates/core/**/*", "crates/wasm/**/*"]
+outputs = ["plugin/wasm/obsidian_agent_wasm_bg.wasm", "plugin/wasm/obsidian_agent_wasm.js"]
+run = [
+  "cargo build -p obsidian-agent-wasm --target wasm32-unknown-unknown --profile wasm --locked",
+  "wasm-bindgen --target web --remove-name-section --remove-producers-section --out-dir plugin/wasm target/wasm32-unknown-unknown/wasm/obsidian_agent_wasm.wasm",
+  # Typings for bundler imports of the .wasm file; the plugin imports raw bytes instead.
+  "rm -f plugin/wasm/obsidian_agent_wasm_bg.wasm.d.ts",
+]
+
+[tasks."plugin:deps"]
+description = "Install the plugin's pinned npm packages"
+dir = "plugin"
+run = "npm ls --silent >/dev/null 2>&1 || npm ci --no-fund --no-audit"
+
+[tasks."plugin:build"]
+description = "Build plugin/dist (main.js and manifest.json)"
+depends = ["plugin:wasm", "plugin:deps"]
+dir = "plugin"
+run = "node esbuild.mjs"
+
+[tasks."plugin:fmt"]
+description = "Format and fix the plugin's TypeScript"
+dir = "plugin"
+run = "biome check --write ."
+
+[tasks."plugin:lint"]
+description = "Type-check the plugin and fail on biome findings"
+depends = ["plugin:wasm", "plugin:deps"]
+dir = "plugin"
+run = ["node_modules/.bin/tsc -p .", "biome ci ."]
+
+[tasks."plugin:test"]
+description = "Plugin tests: sync engine against a real server, the bundle against a stub of Obsidian"
+depends = ["plugin:build"]
+run = [
+  "cargo build -p obsidian-agent --locked",
+  "cd plugin && node --test test/",
+]
+
+[tasks."plugin:install"]
+description = "Copy the built plugin into a vault's .obsidian/plugins/obsidian-agent"
+depends = ["plugin:build"]
+usage = 'arg "<vault>" help="Path of the vault folder"'
+run = '''
+set -eu
+dest="${usage_vault}/.obsidian/plugins/obsidian-agent"
+[ -d "${usage_vault}/.obsidian" ] || { echo "error: ${usage_vault} has no .obsidian folder; is it a vault?" >&2; exit 1; }
+mkdir -p "$dest"
+cp plugin/dist/main.js plugin/dist/manifest.json "$dest/"
+echo "installed into $dest; enable it under Settings, Community plugins"
+'''
+
+# Droplet tasks. Put the target in mise.local.toml (git-ignored):
+#   [env]
+#   OA_SSH = "root@203.0.113.10"
+#   OA_PUBLIC_HOST = "vault.example.com"
+
+[tasks."server:provision"]
+description = "Set up or upgrade the droplet: pinned tools, users, config, services"
+depends = ["build:server"]
+shell = "bash -c"
+run = '''
+set -euo pipefail
+: "${OA_SSH:?set OA_SSH in mise.local.toml, e.g. root@203.0.113.10}"
+: "${OA_PUBLIC_HOST:?set OA_PUBLIC_HOST in mise.local.toml, e.g. vault.example.com}"
+stage=/tmp/obsidian-agent-deploy
+ssh "$OA_SSH" "rm -rf $stage && mkdir -p $stage"
+scp -q deploy/provision.sh deploy/mise.toml deploy/Caddyfile deploy/site.caddy deploy/*.service \
+  "target/$OA_SERVER_TARGET/release/obsidian-agent" "$OA_SSH:$stage/"
+ssh -t "$OA_SSH" "sudo bash $stage/provision.sh '$OA_PUBLIC_HOST'; status=\$?; rm -rf $stage; exit \$status"
+echo "==> checking https://$OA_PUBLIC_HOST/health from here"
+for _ in $(seq 1 30); do
+  curl -fsS "https://$OA_PUBLIC_HOST/health" >/dev/null 2>&1 && { echo "ok"; exit 0; }
+  sleep 2
+done
+echo "error: https://$OA_PUBLIC_HOST/health did not answer; check DNS and mise run server:logs" >&2
+exit 1
+'''
+
+[tasks."server:deploy"]
+description = "Build and ship a new obsidian-agent binary to the droplet"
+depends = ["build:server"]
+shell = "bash -c"
+run = '''
+set -euo pipefail
+: "${OA_SSH:?set OA_SSH in mise.local.toml, e.g. root@203.0.113.10}"
+scp -q "target/$OA_SERVER_TARGET/release/obsidian-agent" "$OA_SSH:/tmp/obsidian-agent.new"
+ssh -t "$OA_SSH" 'sudo sh -euc "
+  install -m 0755 /tmp/obsidian-agent.new /usr/local/bin/obsidian-agent
+  rm -f /tmp/obsidian-agent.new
+  systemctl restart obsidian-agent
+  for i in \$(seq 1 20); do curl -fsS http://127.0.0.1:8787/health >/dev/null 2>&1 && break; sleep 0.5; done
+  curl -fsS http://127.0.0.1:8787/health >/dev/null
+  obsidian-agent --version
+"'
+'''
+
+[tasks."server:keys"]
+description = "Print the droplet's API keys"
+shell = "bash -c"
+run = '''
+set -euo pipefail
+: "${OA_SSH:?set OA_SSH in mise.local.toml}"
+ssh "$OA_SSH" "sudo grep _API_KEY= /etc/obsidian-agent/obsidian-agent.env"
+'''
+
+[tasks."server:logs"]
+description = "Follow obsidian-agent and Caddy logs on the droplet"
+shell = "bash -c"
+run = '''
+set -euo pipefail
+: "${OA_SSH:?set OA_SSH in mise.local.toml}"
+ssh -t "$OA_SSH" "sudo journalctl -u obsidian-agent -u caddy -f -n 100"
+'''

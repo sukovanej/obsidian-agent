@@ -1,0 +1,72 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/server", "crates/client", "crates/cli", "crates/wasm"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Pedantic lints that cost more than they give in this codebase.
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+module_name_repetitions = "allow"
+# Restriction lints worth having.
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+
+[workspace.dependencies]
+obsidian-agent-core = { path = "crates/core" }
+obsidian-agent-server = { path = "crates/server" }
+obsidian-agent-client = { path = "crates/client" }
+
+anyhow = "1"
+axum = "0.8"
+blake3 = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+clap = { version = "4", features = ["derive", "env"] }
+diffy = "0.4"
+dirs = "6"
+futures-util = "0.3"
+getrandom = "0.3"
+globset = "0.4"
+notify = "8.2"
+notify-debouncer-full = "0.7"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream", "query", "http2"] }
+rmcp = { version = "3.12", features = ["server", "macros", "schemars", "transport-streamable-http-server"] }
+rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tokio-util = "0.7"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+unicode-normalization = "0.1"
+walkdir = "2"
+
+# Small WebAssembly for the Obsidian plugin, which ships it inside main.js.
+[profile.wasm]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

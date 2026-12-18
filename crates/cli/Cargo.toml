@@ -1,0 +1,24 @@
+[package]
+name = "obsidian-agent"
+description = "Sync Obsidian vaults through your own server and give Claude MCP access to them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "obsidian-agent"
+path = "src/main.rs"
+
+[dependencies]
+obsidian-agent-core.workspace = true
+obsidian-agent-server.workspace = true
+obsidian-agent-client.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+dirs.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true
