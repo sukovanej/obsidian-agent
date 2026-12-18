@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+
 ### Added
 
 - This changelog.
@@ -29,5 +31,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An Obsidian plugin that syncs a vault straight with the server, using the Rust core compiled to WebAssembly.
 - Droplet provisioning, systemd units, a Caddyfile and a launchd plist for macOS clients.
 
-[Unreleased]: https://github.com/sukovanej/obsidian-agent/compare/0.1.0...HEAD
+[Unreleased]: https://github.com/sukovanej/obsidian-agent/compare/0.2.0...HEAD
+[0.2.0]: https://github.com/sukovanej/obsidian-agent/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/sukovanej/obsidian-agent/releases/tag/0.1.0
