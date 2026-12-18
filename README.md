@@ -193,9 +193,8 @@ mise run plugin:install ~/path/to/vault
 
 The iPhone's Files app hides `.obsidian`, so install it there with BRAT, a community plugin that installs plugins from GitHub releases:
 
-1. On github.com, create a fine-grained personal access token: Settings, Developer settings, Fine-grained tokens. Repository access "Only select repositories" with `sukovanej/obsidian-agent`; permission "Contents: Read-only". The repo is private, so BRAT needs it.
-2. On the iPhone, in Obsidian, install and enable BRAT from Community plugins. In BRAT's settings, paste the token.
-3. In BRAT, choose "Add beta plugin", enter `sukovanej/obsidian-agent`, pick the latest version and enable the plugin when asked.
+1. On the iPhone, in Obsidian, install and enable BRAT from Community plugins.
+2. In BRAT, choose "Add beta plugin", enter `sukovanej/obsidian-agent`, pick the latest version and enable the plugin when asked.
 
 BRAT checks for new releases when Obsidian starts and updates the plugin.
 
