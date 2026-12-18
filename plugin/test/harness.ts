@@ -177,7 +177,7 @@ export interface Device {
 export async function device(
   server: TestServer,
   name: string,
-  options: { vault?: MemoryVault; state?: MemoryState; bases?: MemoryBases } = {},
+  options: { vault?: MemoryVault; state?: MemoryState; bases?: MemoryBases; ignore?: Ignore } = {},
 ): Promise<Device> {
   const vault = options.vault ?? new MemoryVault();
   const state = options.state ?? new MemoryState();
@@ -187,7 +187,7 @@ export async function device(
     device: name,
     vault,
     remote: new Remote(server.url, SYNC_KEY, name, fetchHttp),
-    ignore: new Ignore(false, [], []),
+    ignore: options.ignore ?? new Ignore(false, [], []),
     state,
     bases,
     log: { info: () => {}, warn: (message) => warnings.push(message) },

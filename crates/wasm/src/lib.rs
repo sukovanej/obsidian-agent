@@ -61,6 +61,12 @@ impl Ignore {
         Ok(Self(IgnoreRules::new(&config)?))
     }
 
+    /// Identifies these rules; see `IgnoreRules::fingerprint`.
+    #[wasm_bindgen(getter)]
+    pub fn fingerprint(&self) -> String {
+        self.0.fingerprint().to_string()
+    }
+
     /// Takes a path already in protocol form.
     #[wasm_bindgen(js_name = isIgnored)]
     pub fn is_ignored(&self, path: &str) -> bool {

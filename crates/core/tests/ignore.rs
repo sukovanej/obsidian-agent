@@ -6,7 +6,7 @@
 )]
 
 use obsidian_agent_core::VaultPath;
-use obsidian_agent_core::ignore::{IgnoreConfig, IgnoreRules};
+use obsidian_agent_core::ignore::{IgnoreConfig, IgnoreRules, is_snippet};
 
 fn p(s: &str) -> VaultPath {
     VaultPath::new(s).unwrap()
@@ -56,6 +56,39 @@ fn skip_dirs() {
     let rules = IgnoreRules::default();
     assert!(rules.skip_dir(&p(".trash")));
     assert!(rules.skip_dir(&p(".git")));
-    assert!(rules.skip_dir(&p(".obsidian")));
+    assert!(rules.skip_dir(&p(".obsidian/plugins")));
+    assert!(rules.skip_dir(&p(".obsidian/snippets/nested")));
+    assert!(!rules.skip_dir(&p(".obsidian")));
+    assert!(!rules.skip_dir(&p(".obsidian/snippets")));
     assert!(!rules.skip_dir(&p("Daily")));
+}
+
+#[test]
+fn css_snippets_sync_without_the_rest_of_the_config() {
+    let rules = IgnoreRules::default();
+    assert!(!rules.is_ignored(&p(".obsidian/snippets/tags.css")));
+    assert!(!rules.is_ignored(&p(".obsidian/snippets/Tags.CSS")));
+    assert!(rules.is_ignored(&p(".obsidian/snippets/notes.md")));
+    assert!(rules.is_ignored(&p(".obsidian/snippets/nested/tags.css")));
+    assert!(rules.is_ignored(&p(".obsidian/tags.css")));
+    assert!(rules.is_ignored(&p(".obsidian/themes/Minimal/theme.css")));
+}
+
+#[test]
+fn css_snippets_can_be_ignored_explicitly() {
+    let rules = IgnoreRules::new(&IgnoreConfig {
+        extra_patterns: vec![".obsidian/snippets/**".into()],
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(rules.is_ignored(&p(".obsidian/snippets/tags.css")));
+}
+
+#[test]
+fn snippet_paths() {
+    assert!(is_snippet(&p(".obsidian/snippets/tags.css")));
+    assert!(!is_snippet(&p(".obsidian/snippets/.css")));
+    assert!(!is_snippet(&p(".obsidian/snippetsx/tags.css")));
+    assert!(!is_snippet(&p(".obsidian/snippets")));
+    assert!(!is_snippet(&p("snippets/tags.css")));
 }

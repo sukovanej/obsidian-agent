@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { promisify } from "node:util";
 
+import { Ignore } from "../src/core.ts";
 import { Remote } from "../src/remote.ts";
 import { BIN, device, fetchHttp, SYNC_KEY, startServer, type TestServer } from "./harness.ts";
 
@@ -143,6 +144,48 @@ describe("plugin sync", () => {
     await phone.sync();
     await mac.sync();
     assert.deepEqual(mac.vault.paths(), ["note.md"]);
+  });
+
+  test("CSS snippets sync, the rest of the config folder doesn't", async () => {
+    const phone = await device(server, "iphone");
+    const mac = await device(server, "macbook");
+    phone.vault.set(".obsidian/snippets/tags.css", ".tag { color: red; }\n");
+    phone.vault.set(".obsidian/snippets/readme.md", "not a snippet");
+    phone.vault.set(".obsidian/appearance.json", "{}");
+    await phone.sync();
+    await mac.sync();
+    assert.deepEqual(mac.vault.paths(), [".obsidian/snippets/tags.css"]);
+
+    mac.vault.set(".obsidian/snippets/tags.css", ".tag { color: blue; }\n");
+    await mac.syncer.syncFolder(".obsidian/snippets", [".obsidian/snippets/tags.css"]);
+    await phone.syncer.pull();
+    assert.equal(phone.vault.text(".obsidian/snippets/tags.css"), ".tag { color: blue; }\n");
+
+    mac.vault.files.delete(".obsidian/snippets/tags.css");
+    await mac.syncer.syncFolder(".obsidian/snippets", []);
+    await phone.syncer.pull();
+    assert.equal(phone.vault.text(".obsidian/snippets/tags.css"), undefined);
+  });
+
+  test("files the old rules skipped come down when the rules change", async () => {
+    const mac = await device(server, "macbook");
+    const old = new Ignore(false, [".obsidian/snippets/**"], []);
+    const phone = await device(server, "iphone", { ignore: old });
+    mac.vault.set("note.md", "hi\n");
+    mac.vault.set(".obsidian/snippets/tags.css", ".tag {}\n");
+    await mac.sync();
+    await phone.sync();
+    assert.deepEqual(phone.vault.paths(), ["note.md"]);
+
+    // Same vault and state, default rules: the snippet is behind the cursor.
+    const again = await device(server, "iphone", {
+      vault: phone.vault,
+      state: phone.state,
+      bases: phone.bases,
+    });
+    assert.equal((await again.sync()).pulled, 1);
+    assert.deepEqual(again.vault.paths(), [".obsidian/snippets/tags.css", "note.md"]);
+    assert.deepEqual(await again.sync(), { pushed: 0, pulled: 0, merged: 0, conflicts: 0 });
   });
 
   test("state survives a restart", async () => {

@@ -175,7 +175,7 @@ How it behaves:
 - It pulls on start, every 10 seconds while Obsidian is open, and when Obsidian comes back to the foreground. It pushes an edit 1.5 seconds after you stop typing.
 - iOS doesn't run Obsidian in the background, so nothing syncs while the app is closed. Opening it catches up.
 - Conflicts work as on the desktop: a clean three-way merge when possible, otherwise a `Name (conflict iphone 2026-12-18 0930).md` copy and a notice.
-- `.obsidian/` never syncs through the plugin. The API key sits in `.obsidian/plugins/obsidian-agent/data.json`; the sync state stays in Obsidian's per-device storage.
+- `.obsidian/` doesn't sync through the plugin, except CSS snippets in `.obsidian/snippets/`. An agent can write a snippet over MCP and it shows up under Settings, Appearance, CSS snippets, where you turn it on. With "Only sync these folders" set, add `.obsidian/snippets` to the list to keep them. The plugin checks for local snippet edits on every poll, since Obsidian reports no events for its config folder. The API key sits in `.obsidian/plugins/obsidian-agent/data.json`; the sync state stays in Obsidian's per-device storage.
 
 Give the plugin a vault that nothing else syncs. Running it and iCloud on the same vault means two sync engines fight over the same files. On the iPhone, create a new vault with "Store in iCloud" off, then install and enable the plugin. With an empty vault it downloads everything; files that already exist and differ become conflict copies.
 
@@ -215,7 +215,7 @@ Then, in Obsidian, open Settings, Community plugins, enable "obsidian-agent sync
 ## iCloud settings that matter
 
 - macOS: in Finder, right-click the vault folder and choose "Keep Downloaded". Windows: "Always keep on this device". Evicted files are placeholders, and the client skips them rather than treating them as deleted, but a vault that is fully on disk avoids surprises.
-- `.obsidian/` does not sync through the server unless you pass `--sync-obsidian-config`. iCloud already carries it between personal devices. Turn it on for the work laptop if you want the same plugins there.
+- `.obsidian/` does not sync through the server unless you pass `--sync-obsidian-config`. iCloud already carries it between personal devices. Turn it on for the work laptop if you want the same plugins there. CSS snippets in `.obsidian/snippets/` sync either way, unless `--only` leaves them out; pass `--ignore '.obsidian/snippets/**'` to keep them local.
 
 ## How sync works
 
