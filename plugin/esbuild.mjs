@@ -1,6 +1,7 @@
 // Bundles the plugin into dist/main.js, with the WebAssembly core inlined,
 // and copies manifest.json next to it. Run through `mise run plugin:build`.
 import { copyFile, mkdir } from "node:fs/promises";
+
 import { build } from "esbuild";
 
 await mkdir("dist", { recursive: true });

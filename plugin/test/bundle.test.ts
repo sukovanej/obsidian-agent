@@ -70,9 +70,7 @@ test("the bundle loads, instantiates its WebAssembly and registers its UI", asyn
     console,
   });
 
-  const PluginClass = module.exports.default as new (
-    app: unknown,
-  ) => Plugin & {
+  const PluginClass = module.exports.default as new (app: unknown) => Plugin & {
     onload(): Promise<void>;
     device: string;
   };

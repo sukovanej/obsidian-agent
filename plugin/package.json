@@ -1,12 +1,14 @@
 {
   "name": "obsidian-agent-plugin",
   "private": true,
-  "type": "module",
   "description": "Obsidian plugin that syncs a vault with an obsidian-agent server. Build with `mise run plugin:build`.",
+  "type": "module",
   "devDependencies": {
     "@types/node": "26.6.12",
     "esbuild": "0.28.2",
     "obsidian": "1.16.0",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
     "typescript": "7.1.2"
   }
 }
