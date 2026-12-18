@@ -10,6 +10,7 @@ import {
   type TAbstractFile,
   TFolder,
 } from "obsidian";
+
 import wasm from "../wasm/obsidian_agent_wasm_bg.wasm";
 import { Ignore, initCore } from "./core.ts";
 import { AdapterBaseStore, LocalStorageState, ObsidianVault, obsidianHttp } from "./obsidian-io.ts";

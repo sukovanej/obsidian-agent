@@ -10,7 +10,6 @@ shellcheck = "0.11.0"
 # crates/wasm/Cargo.toml exactly.
 node = "26.15.1"
 "github:wasm-bindgen/wasm-bindgen" = "0.2.130"
-"aqua:biomejs/biome" = "2.6.11"
 
 [env]
 # Linux target of the droplet binary. DigitalOcean droplets are x86_64; set
@@ -86,15 +85,20 @@ dir = "plugin"
 run = "node esbuild.mjs"
 
 [tasks."plugin:fmt"]
-description = "Format and fix the plugin's TypeScript"
+description = "Format the plugin with oxfmt and apply oxlint fixes"
+depends = ["plugin:deps"]
 dir = "plugin"
-run = "biome check --write ."
+run = ["node_modules/.bin/oxlint --fix", "node_modules/.bin/oxfmt"]
 
 [tasks."plugin:lint"]
-description = "Type-check the plugin and fail on biome findings"
+description = "Type-check the plugin and fail on oxlint findings or unformatted files"
 depends = ["plugin:wasm", "plugin:deps"]
 dir = "plugin"
-run = ["node_modules/.bin/tsc -p .", "biome ci ."]
+run = [
+  "node_modules/.bin/tsc -p .",
+  "node_modules/.bin/oxlint --deny-warnings",
+  "node_modules/.bin/oxfmt --check",
+]
 
 [tasks."plugin:test"]
 description = "Plugin tests: sync engine against a real server, the bundle against a stub of Obsidian"

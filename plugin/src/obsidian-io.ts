@@ -1,6 +1,7 @@
 // The Obsidian side of the sync engine's interfaces.
 
 import { type App, type DataAdapter, requestUrl, TFile, TFolder } from "obsidian";
+
 import type { Http } from "./remote.ts";
 import type { BaseStore, LocalVault, StateStore, SyncState } from "./sync.ts";
 
