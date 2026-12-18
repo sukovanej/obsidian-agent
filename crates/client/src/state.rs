@@ -63,6 +63,25 @@ impl LocalState {
         Ok(())
     }
 
+    /// Fingerprint of the ignore rules at the last pull.
+    pub fn rules(&self) -> Result<Option<String>> {
+        Ok(self
+            .db
+            .query_row("SELECT value FROM meta WHERE key = 'rules'", [], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn set_rules(&self, fingerprint: &str) -> Result<()> {
+        self.db.execute(
+            "INSERT INTO meta (key, value) VALUES ('rules', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [fingerprint],
+        )?;
+        Ok(())
+    }
+
     pub fn get(&self, path: &VaultPath) -> Result<Option<Known>> {
         Ok(self
             .db

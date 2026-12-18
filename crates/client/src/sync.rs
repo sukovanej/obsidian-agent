@@ -71,12 +71,20 @@ impl Syncer {
         &self.vault
     }
 
-    /// Apply every server change since the stored cursor.
+    /// Apply every server change since the stored cursor. After the ignore
+    /// rules change, start from revision 0 instead, so files the old rules
+    /// skipped come down too.
     pub async fn pull(&mut self) -> Result<Stats> {
         let mut stats = Stats::default();
-        let changes = self.remote.changes(self.state.cursor()?).await?;
+        let catch_up = self.state.rules()?.as_deref() != Some(self.ignore.fingerprint());
+        let since = if catch_up { 0 } else { self.state.cursor()? };
+        let changes = self.remote.changes(since).await?;
         for entry in &changes.entries {
             if self.ignore.is_ignored(&entry.path) {
+                continue;
+            }
+            if catch_up && self.state.get(&entry.path)?.map(|k| k.hash) == entry.hash {
+                // Already agreed on; a catch-up only needs what was skipped.
                 continue;
             }
             match self.apply_remote(entry).await {
@@ -90,6 +98,9 @@ impl Syncer {
             }
         }
         self.state.set_cursor(changes.cursor)?;
+        if catch_up {
+            self.state.set_rules(self.ignore.fingerprint())?;
+        }
         Ok(stats)
     }
 

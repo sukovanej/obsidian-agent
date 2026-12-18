@@ -13,7 +13,13 @@ import {
 
 import wasm from "../wasm/obsidian_agent_wasm_bg.wasm";
 import { Ignore, initCore } from "./core.ts";
-import { AdapterBaseStore, LocalStorageState, ObsidianVault, obsidianHttp } from "./obsidian-io.ts";
+import {
+  AdapterBaseStore,
+  LocalStorageState,
+  ObsidianVault,
+  obsidianHttp,
+  SNIPPETS_DIR,
+} from "./obsidian-io.ts";
 import { HttpError, Remote } from "./remote.ts";
 import { addStats, emptyStats, isEmpty, SerialQueue, type Stats, Syncer } from "./sync.ts";
 
@@ -38,18 +44,28 @@ const DEFAULTS: Settings = {
 const PUSH_DELAY_MS = 1500;
 const DEVICE_KEY = "obsidian-agent-device";
 const STATE_KEY = "obsidian-agent-state";
+/** Wait this long after the last snippet change before reloading CSS. */
+const SNIPPET_RELOAD_DELAY_MS = 300;
+
+/** The undocumented part of Obsidian that manages CSS snippets. */
+interface CustomCss {
+  readSnippets?(): unknown;
+  requestLoadSnippets?(): unknown;
+}
 
 export default class ObsidianAgentPlugin extends Plugin {
   override settings: Settings = { ...DEFAULTS };
   syncStatus = "Not configured";
   lastError = "";
   private syncer: Syncer | null = null;
+  private vault: ObsidianVault | null = null;
   private ignore: Ignore | null = null;
   private readonly queue = new SerialQueue();
   private readonly pending = new Map<string, number>();
   private pollTimer: number | null = null;
   private statusBar: HTMLElement | null = null;
   private pulling = false;
+  private snippetReload: number | null = null;
 
   override async onload(): Promise<void> {
     initCore(new Uint8Array(wasm));
@@ -66,6 +82,7 @@ export default class ObsidianAgentPlugin extends Plugin {
 
   override onunload(): void {
     this.stopTimers();
+    if (this.snippetReload !== null) window.clearTimeout(this.snippetReload);
     this.ignore?.free();
   }
 
@@ -91,26 +108,29 @@ export default class ObsidianAgentPlugin extends Plugin {
   async restart(): Promise<void> {
     this.stopTimers();
     this.syncer = null;
+    this.vault = null;
     this.ignore?.free();
     this.ignore = null;
     if (!this.configured) {
       this.setStatus("Not configured");
       return;
     }
+    // The core rules skip `.obsidian/` but CSS snippets. A renamed config
+    // folder stays local entirely; its snippets sync as `.obsidian/snippets/`.
+    const configDir = this.app.vault.configDir;
+    const patterns = splitList(this.settings.ignorePatterns);
+    if (configDir !== ".obsidian") patterns.push(`${configDir}/**`);
     try {
-      this.ignore = new Ignore(
-        false,
-        [...splitList(this.settings.ignorePatterns), `${this.app.vault.configDir}/**`],
-        splitList(this.settings.onlyFolders),
-      );
+      this.ignore = new Ignore(false, patterns, splitList(this.settings.onlyFolders));
     } catch (e) {
       this.fail(e);
       return;
     }
     const device = this.device;
+    const vault = new ObsidianVault(this.app, () => this.reloadSnippets());
     const syncer = new Syncer({
       device,
-      vault: new ObsidianVault(this.app),
+      vault,
       remote: new Remote(this.settings.serverUrl, this.settings.apiKey, device, obsidianHttp),
       ignore: this.ignore,
       state: new LocalStorageState(this.app, STATE_KEY),
@@ -125,6 +145,7 @@ export default class ObsidianAgentPlugin extends Plugin {
     });
     await syncer.init();
     this.syncer = syncer;
+    this.vault = vault;
     await this.fullSync(false);
     this.startTimers();
   }
@@ -206,15 +227,36 @@ export default class ObsidianAgentPlugin extends Plugin {
 
   private async poll(): Promise<void> {
     const syncer = this.syncer;
-    if (!syncer || this.pulling || document.visibilityState !== "visible") return;
+    const vault = this.vault;
+    if (!syncer || !vault || this.pulling || document.visibilityState !== "visible") return;
     this.pulling = true;
     try {
-      this.succeed(await this.queue.run(() => syncer.pull()));
+      const stats = await this.queue.run(async () => {
+        const total = await syncer.pull();
+        // Obsidian reports no events for the config folder, so look for
+        // snippet edits and deletes on every poll.
+        addStats(total, await syncer.syncFolder(SNIPPETS_DIR, await vault.listSnippets()));
+        return total;
+      });
+      this.succeed(stats);
     } catch (e) {
       this.fail(e);
     } finally {
       this.pulling = false;
     }
+  }
+
+  /** Show synced snippets under Appearance and apply the enabled ones. */
+  private reloadSnippets(): void {
+    if (this.snippetReload !== null) window.clearTimeout(this.snippetReload);
+    this.snippetReload = window.setTimeout(() => {
+      this.snippetReload = null;
+      const css = (this.app as App & { customCss?: CustomCss }).customCss;
+      void (async () => {
+        await css?.readSnippets?.();
+        await css?.requestLoadSnippets?.();
+      })().catch((e: unknown) => console.warn("obsidian-agent: couldn't reload CSS snippets", e));
+    }, SNIPPET_RELOAD_DELAY_MS);
   }
 
   private startTimers(): void {

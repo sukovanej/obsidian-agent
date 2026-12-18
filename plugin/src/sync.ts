@@ -36,6 +36,8 @@ export interface SyncState {
   cursor: number;
   /** Agreed live files, by protocol path. Deleted files have no entry. */
   files: Record<string, Known>;
+  /** Fingerprint of the ignore rules at the last pull. */
+  rules?: string;
 }
 
 export interface StateStore {
@@ -132,22 +134,34 @@ export class Syncer {
     await this.store.save(this.state);
   }
 
-  /** Apply every server change since the stored cursor. */
+  /**
+   * Apply every server change since the stored cursor. After the ignore
+   * rules change, start from revision 0 instead, so files the old rules
+   * skipped come down too.
+   */
   async pull(): Promise<Stats> {
     const stats = emptyStats();
     try {
-      const changes = await this.remote.changes(this.state.cursor);
+      const rules = this.ignore.fingerprint;
+      const catchUp = this.state.rules !== rules;
+      const changes = await this.remote.changes(catchUp ? 0 : this.state.cursor);
       for (const entry of changes.entries) {
         if (protocolPath(entry.path) !== entry.path) {
           this.log.warn(`skipping a server path that isn't a valid vault path: ${entry.path}`);
           continue;
         }
         if (this.ignore.isIgnored(entry.path)) continue;
+        // Already agreed on; a catch-up only needs what was skipped.
+        if (catchUp && (this.state.files[entry.path]?.hash ?? null) === entry.hash) continue;
         // On failure the cursor stays put and the next pull retries.
         addStats(stats, await this.applyRemote(entry));
       }
       if (changes.cursor !== this.state.cursor) {
         this.state.cursor = changes.cursor;
+        this.dirty = true;
+      }
+      if (catchUp) {
+        this.state.rules = rules;
         this.dirty = true;
       }
     } finally {
@@ -201,6 +215,32 @@ export class Syncer {
           addStats(stats, await this.syncPath(child));
         }
       }
+    } finally {
+      await this.save();
+    }
+    return stats;
+  }
+
+  /**
+   * Sync the files under `folder`, given every path in it that exists on
+   * this device. Known files missing from `present` count as deleted. For
+   * folders Obsidian reports no events for, like CSS snippets.
+   */
+  async syncFolder(folder: string, present: string[]): Promise<Stats> {
+    const stats = emptyStats();
+    const prefix = `${folder}/`;
+    const paths = new Set<string>();
+    for (const raw of present) {
+      const path = protocolPath(raw);
+      if (path === null || !path.startsWith(prefix)) continue;
+      this.onDisk.set(path, raw);
+      paths.add(path);
+    }
+    for (const path of Object.keys(this.state.files)) {
+      if (path.startsWith(prefix)) paths.add(path);
+    }
+    try {
+      for (const path of paths) addStats(stats, await this.syncPath(path));
     } finally {
       await this.save();
     }

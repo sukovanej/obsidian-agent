@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The plugin is linted with oxlint and formatted with oxfmt instead of Biome. Both are pinned in `plugin/package-lock.json`, so `mise.toml` no longer installs Biome. `mise run plugin:lint` and `mise run plugin:fmt` keep their names.
 
+### Fixed
+
+- CSS snippets in `.obsidian/snippets/` now sync to the plugin and the desktop client. Before, a snippet an agent wrote over MCP stayed on the server, because both skipped the whole `.obsidian/` folder. The plugin reloads Obsidian's snippet list after it writes one. The rest of `.obsidian/` still stays local by default.
+- Changing the ignore rules now brings down server files the old rules skipped. Each device pulls once from revision 0 after its rules change; before, those files sat behind the device's cursor until someone edited them. This is also how existing devices get snippets already on the server.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added

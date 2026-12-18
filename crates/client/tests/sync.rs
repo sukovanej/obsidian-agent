@@ -296,6 +296,52 @@ async fn server_side_edits_reach_clients() {
 }
 
 #[tokio::test]
+async fn css_snippets_sync_but_the_rest_of_the_config_does_not() {
+    let h = Harness::start().await;
+    let mut a = h.client("mac");
+    let snippets = h.server_vault().join(".obsidian/snippets");
+    fs::create_dir_all(&snippets).unwrap();
+    fs::write(snippets.join("tags.css"), ".tag { color: red; }\n").unwrap();
+    fs::write(h.server_vault().join(".obsidian/app.json"), "{}").unwrap();
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    a.sync().await;
+    assert_eq!(files(&a.vault), [".obsidian/snippets/tags.css"]);
+
+    a.write(".obsidian/snippets/tags.css", ".tag { color: blue; }\n");
+    a.write(".obsidian/plugins/x/data.json", "{}");
+    a.sync().await;
+    assert_eq!(
+        fs::read_to_string(snippets.join("tags.css")).unwrap(),
+        ".tag { color: blue; }\n"
+    );
+    assert!(!h.server_vault().join(".obsidian/plugins").exists());
+}
+
+#[tokio::test]
+async fn files_the_old_rules_skipped_come_down_when_the_rules_change() {
+    let h = Harness::start().await;
+    let mut old = h.client_config("mac");
+    old.ignore.extra_patterns = vec![".obsidian/snippets/**".into()];
+    let mut a = Client {
+        vault: old.vault_dir.canonicalize().unwrap(),
+        syncer: old.syncer().unwrap(),
+    };
+    let mut b = h.client("pc");
+    b.write("note.md", "hi\n");
+    b.write(".obsidian/snippets/tags.css", ".tag {}\n");
+    b.sync().await;
+    a.sync().await;
+    assert_eq!(files(&a.vault), ["note.md"]);
+
+    // Same vault and state, default rules: the snippet is behind the cursor.
+    let mut a = h.client("mac");
+    let stats = a.sync().await;
+    assert_eq!(stats.pulled, 1);
+    assert_eq!(files(&a.vault), [".obsidian/snippets/tags.css", "note.md"]);
+    assert!(a.sync().await.is_empty());
+}
+
+#[tokio::test]
 async fn daemon_syncs_live() {
     let h = Harness::start().await;
     let mut a = h.client("mac");

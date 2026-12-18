@@ -22,7 +22,9 @@ vault root and use '/' (for example 'Daily/2026-12-17.md'). Notes link to each o
 [[wikilinks]] and may start with YAML frontmatter. Prefer edit_note or append_note over \
 write_note for existing notes, and pass expected_hash to write_note when replacing a note you \
 read, so you don't overwrite edits made in the meantime. Every change is versioned: \
-note_history and revert_note can undo it.";
+note_history and revert_note can undo it. CSS snippets go in '.obsidian/snippets/<name>.css' \
+and sync to the user's devices, where the user turns each on under Settings, Appearance, CSS \
+snippets. Other files under '.obsidian/' reach only desktop clients that opt in.";
 
 type ToolResult = Result<CallToolResult, String>;
 
