@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The MCP server's `serverInfo` now has a title ("Obsidian Agent"), a description and the repository URL, alongside the name and version.
+
 ### Changed
 
 - The plugin tests moved from `plugin/test/` to `plugin/tests/`, matching the Rust crates. `mise run lint:no-inline-tests` now also fails on a test in `plugin/src/`.
