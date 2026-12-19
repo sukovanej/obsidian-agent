@@ -164,7 +164,13 @@ curl -fsSL https://raw.githubusercontent.com/sukovanej/obsidian-agent/main/insta
 
 Set `OA_VERSION=0.3.0` for a specific release, or `OA_INSTALL_DIR` for another folder. Pick one the daemon can write to, since it replaces the binary when it updates. Running the script again reinstalls.
 
-On Windows, download `obsidian-agent-x86_64-pc-windows-msvc.exe` from the [latest release](https://github.com/sukovanej/obsidian-agent/releases/latest). The other binaries are `obsidian-agent-aarch64-apple-darwin`, `obsidian-agent-x86_64-apple-darwin`, `obsidian-agent-x86_64-unknown-linux-musl` and `obsidian-agent-aarch64-unknown-linux-musl`. To fetch one by hand on a Mac, use `curl`, not a browser: macOS quarantines what a browser downloads and then refuses to run an unsigned binary.
+On Windows, `install.ps1` does the same in PowerShell, installs to `%LOCALAPPDATA%\Programs\obsidian-agent` and adds that folder to your user PATH (set `OA_NO_MODIFY_PATH=1` to skip that). It takes the same `OA_VERSION` and `OA_INSTALL_DIR`, and can replace the binary of a running daemon:
+
+```powershell
+irm https://raw.githubusercontent.com/sukovanej/obsidian-agent/main/install.ps1 | iex
+```
+
+The binaries in each release are `obsidian-agent-x86_64-pc-windows-msvc.exe`, `obsidian-agent-aarch64-apple-darwin`, `obsidian-agent-x86_64-apple-darwin`, `obsidian-agent-x86_64-unknown-linux-musl` and `obsidian-agent-aarch64-unknown-linux-musl`. Windows on ARM runs the x64 one under emulation. To fetch one by hand on a Mac, use `curl`, not a browser: macOS quarantines what a browser downloads and then refuses to run an unsigned binary.
 
 ### Auto-update
 
@@ -195,7 +201,7 @@ On macOS the release binaries are not signed with a Developer ID. If macOS asked
 **Windows.** For now, use a logon task:
 
 ```powershell
-schtasks /Create /TN obsidian-agent /SC ONLOGON /TR "C:\Tools\obsidian-agent.exe client --vault C:\Users\YOU\iCloudDrive\iCloud~md~obsidian\VAULT --server https://vault.example.com --api-key SYNC_KEY"
+schtasks /Create /TN obsidian-agent /SC ONLOGON /TR "$env:LOCALAPPDATA\Programs\obsidian-agent\obsidian-agent.exe client --vault C:\Users\YOU\iCloudDrive\iCloud~md~obsidian\VAULT --server https://vault.example.com --api-key SYNC_KEY"
 ```
 
 **Work laptop.** `--only Work` limits sync to one folder, so personal notes stay off the machine.
@@ -287,7 +293,7 @@ mise run test
 
 Conventions:
 
-- Tests live in a `tests/` directory, never in `src/`: `crates/<crate>/tests/` for the Rust crates, `plugin/tests/` for the plugin. They test through each crate's public API. `crates/server/tests/http_auth.rs` checks the header forms Claude sends, the 401 responses, the absence of OAuth discovery routes and the `Host` check. `crates/client/tests/sync.rs` starts a real server and several client vaults and covers propagation, iCloud echoes, merges, conflict copies, delete-vs-edit, evicted files, binary files, server-side edits and the live daemon. `crates/client/tests/update.rs` runs the self-update against a fake GitHub API. `crates/cli/tests/install_sh.rs` runs `install.sh` against a fake release.
+- Tests live in a `tests/` directory, never in `src/`: `crates/<crate>/tests/` for the Rust crates, `plugin/tests/` for the plugin. They test through each crate's public API. `crates/server/tests/http_auth.rs` checks the header forms Claude sends, the 401 responses, the absence of OAuth discovery routes and the `Host` check. `crates/client/tests/sync.rs` starts a real server and several client vaults and covers propagation, iCloud echoes, merges, conflict copies, delete-vs-edit, evicted files, binary files, server-side edits and the live daemon. `crates/client/tests/update.rs` runs the self-update against a fake GitHub API. `crates/cli/tests/install_sh.rs` and `install_ps1.rs` run the install scripts against a fake release; the PowerShell one runs only on Windows.
 - Lints are set once in the root `Cargo.toml` under `[workspace.lints]`: `clippy::pedantic` plus `unwrap_used`, `dbg_macro`, `todo` and `print_stdout`, and `unsafe_code` is forbidden. Every crate opts in with `[lints] workspace = true`. To silence a lint, use `#[expect(lint, reason = "...")]` on the narrowest item, not a crate-wide `allow`.
 - `plugin/tests/` runs the plugin's sync engine against a real server, including a round trip with the Rust client, and loads the built `main.js` against a stub of the Obsidian API. `mise run plugin:lint` type-checks with `tsc` and runs `oxlint` and `oxfmt --check`; `mise run plugin:fmt` formats with `oxfmt` and applies `oxlint` fixes.
 - `mise.toml` pins Rust (with rustfmt, clippy, the Linux musl targets and wasm32), zig, cargo-zigbuild, shellcheck, Node and the wasm-bindgen CLI. npm packages, oxlint and oxfmt included, are pinned to exact versions in `plugin/package-lock.json`. `rustfmt.toml` and `.editorconfig` set formatting. The minimum supported Rust is 1.91, set by the dependencies.

@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The client takes a lock on its state folder, so a second daemon or `--once` run on the same vault stops with an error instead of syncing alongside the first.
 - Releases carry an `obsidian-agent` binary for macOS (Apple silicon and Intel), Windows and Linux (x86_64 and ARM, static musl), each with a `.sha256` file.
 - `install.sh` installs the client on macOS and Linux with one `curl ... | sh`, verifying the checksum.
+- `install.ps1` does the same on Windows with `irm ... | iex`, and adds the install folder to the user PATH.
 
 ### Changed
 
