@@ -1,0 +1,122 @@
+name: Release
+
+# Push a tag equal to the version in Cargo.toml and plugin/manifest.json,
+# without a "v" (for example 0.3.0). The release carries the plugin's main.js
+# and manifest.json, which BRAT installs, and an obsidian-agent binary per
+# platform, which client daemons update themselves from.
+#
+# A pull request that changes this file or the dependencies builds
+# everything but publishes nothing.
+on:
+  push:
+    tags: ["[0-9]+.[0-9]+.[0-9]+*"]
+  pull_request:
+    paths: [.github/workflows/release.yml, Cargo.toml, Cargo.lock]
+
+permissions:
+  contents: read
+
+jobs:
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - uses: Swatinem/rust-cache@v2
+      - name: Tag matches the crate and plugin versions
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          crate="$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "obsidian-agent") | .version')"
+          plugin="$(jq -r .version plugin/manifest.json)"
+          if [ "$crate" != "$GITHUB_REF_NAME" ] || [ "$plugin" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME doesn't match Cargo.toml ($crate) and plugin/manifest.json ($plugin)"
+            exit 1
+          fi
+      - run: mise run plugin:test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plugin
+          path: |
+            plugin/dist/main.js
+            plugin/dist/manifest.json
+          if-no-files-found: error
+
+  binary:
+    name: binary (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          # Built on the Apple silicon runner, smoke-tested under Rosetta.
+          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, zig: true }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, zig: true }
+    env:
+      # Turns on self-update and names the asset the binary looks for.
+      OA_RELEASE_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: ${{ matrix.zig && 'rust zig github:rust-cross/cargo-zigbuild' || 'rust' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      # No dependency on the Visual C++ runtime being installed. Set only
+      # here: an empty RUSTFLAGS elsewhere would override any cargo config.
+      - name: Link the C runtime statically
+        if: contains(matrix.target, 'windows')
+        shell: bash
+        run: echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+      - name: Build
+        shell: bash
+        run: |
+          if [ "${{ matrix.zig }}" = "true" ]; then
+            cargo zigbuild --release --locked --target "$OA_RELEASE_TARGET" -p obsidian-agent
+          else
+            rustup target add "$OA_RELEASE_TARGET"
+            cargo build --release --locked --target "$OA_RELEASE_TARGET" -p obsidian-agent
+          fi
+      - name: Stage
+        shell: bash
+        run: |
+          ext=""
+          case "$OA_RELEASE_TARGET" in *windows*) ext=".exe" ;; esac
+          mkdir dist
+          cp "target/$OA_RELEASE_TARGET/release/obsidian-agent$ext" "dist/obsidian-agent-$OA_RELEASE_TARGET$ext"
+      - name: Install Rosetta
+        if: matrix.target == 'x86_64-apple-darwin'
+        run: softwareupdate --install-rosetta --agree-to-license
+      - name: Smoke test
+        shell: bash
+        run: dist/obsidian-agent-* --version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: binary-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [plugin, binary]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: assets
+          merge-multiple: true
+      # One step with every asset, so a daemon never sees the release
+      # without its binary.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=""
+          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" assets/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$GITHUB_REF_NAME" --generate-notes $prerelease

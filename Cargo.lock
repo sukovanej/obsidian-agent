@@ -1362,6 +1362,7 @@ name = "obsidian-agent-client"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "axum",
  "chrono",
  "futures-util",
  "notify",
@@ -1370,8 +1371,10 @@ dependencies = [
  "obsidian-agent-server",
  "reqwest",
  "rusqlite",
+ "semver",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
  "tokio-util",

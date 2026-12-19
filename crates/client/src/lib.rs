@@ -8,13 +8,14 @@
 pub mod remote;
 pub mod state;
 pub mod sync;
+pub mod update;
 
 use std::collections::BTreeSet;
 use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use futures_util::StreamExt;
 use notify::RecursiveMode;
 use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, new_debouncer};
@@ -72,6 +73,43 @@ impl ClientConfig {
     }
 }
 
+/// Held while a daemon or a one-off sync uses a state folder, so two never
+/// work on the same state at once. Released when dropped, or when the process
+/// exits or execs.
+#[derive(Debug)]
+pub struct StateLock {
+    _file: std::fs::File,
+}
+
+/// Take the lock on `state_dir`, waiting up to `wait` for another process to
+/// let go of it. A daemon that restarts into a new binary on Windows starts
+/// the new process before the old one has exited, hence the wait.
+pub async fn lock_state(state_dir: &std::path::Path, wait: Duration) -> Result<StateLock> {
+    std::fs::create_dir_all(state_dir)?;
+    let path = state_dir.join("lock");
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)?;
+    let deadline = Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(StateLock { _file: file }),
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                sleep(Duration::from_millis(200)).await;
+            }
+            Err(std::fs::TryLockError::WouldBlock) => anyhow::bail!(
+                "another obsidian-agent client is using {}",
+                state_dir.display()
+            ),
+            Err(std::fs::TryLockError::Error(e)) => {
+                return Err(e).with_context(|| format!("locking {}", path.display()));
+            }
+        }
+    }
+}
+
 /// One pull and one full scan, then return. For `--once` and tests.
 pub async fn sync_once(syncer: &mut Syncer) -> Result<Stats> {
     let mut stats = syncer.pull().await?;
@@ -105,6 +143,7 @@ impl Batch {
 
 /// Run until `shutdown` resolves.
 pub async fn run(config: ClientConfig, shutdown: impl Future<Output = ()>) -> Result<()> {
+    let _lock = lock_state(&config.state_dir, Duration::from_secs(30)).await?;
     let mut syncer = config.syncer()?;
     let (tx, rx) = mpsc::unbounded_channel::<Command>();
 
