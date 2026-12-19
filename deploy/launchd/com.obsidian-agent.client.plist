@@ -4,6 +4,8 @@
   Copy to ~/Library/LaunchAgents/, fill in the values, then:
     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.obsidian-agent.client.plist
   Logs go to /tmp/obsidian-agent.log.
+  The binary lives in ~/.local/bin so the daemon can replace it when it
+  updates itself; launchd needs the full path.
 -->
 <plist version="1.0">
 <dict>
@@ -11,7 +13,7 @@
 	<string>com.obsidian-agent.client</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/usr/local/bin/obsidian-agent</string>
+		<string>/Users/YOU/.local/bin/obsidian-agent</string>
 		<string>client</string>
 		<string>--vault</string>
 		<string>/Users/YOU/Library/Mobile Documents/iCloud~md~obsidian/Documents/VAULT</string>

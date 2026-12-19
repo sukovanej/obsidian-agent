@@ -1,11 +1,13 @@
 use std::io::Write as _;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
-use obsidian_agent_client::ClientConfig;
+use obsidian_agent_client::{ClientConfig, update};
 use obsidian_agent_core::content_hash;
 use obsidian_agent_core::ignore::IgnoreConfig;
 use obsidian_agent_server::{ApiKey, ServerConfig};
@@ -85,7 +87,21 @@ struct ClientArgs {
     /// Sync once and exit instead of running as a daemon.
     #[arg(long)]
     once: bool,
+    /// Don't install new releases from GitHub. The daemon otherwise checks
+    /// every 6 hours and restarts into a newer version.
+    #[arg(long, env = "OA_NO_AUTO_UPDATE")]
+    no_auto_update: bool,
 }
+
+/// Repository whose releases the daemon updates from.
+const UPDATE_REPO: &str = "sukovanej/obsidian-agent";
+/// Target triple the release workflow built this binary for. Unset in a
+/// build from source, which then never replaces itself.
+const RELEASE_TARGET: Option<&str> = option_env!("OA_RELEASE_TARGET");
+const UPDATE_EVERY: Duration = Duration::from_hours(6);
+/// How long a fresh update has to run before it is confirmed. Until then a
+/// crash, or [`update::MAX_STARTS`] starts, rolls it back.
+const TRIAL_PERIOD: Duration = Duration::from_mins(2);
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -147,12 +163,157 @@ async fn client(args: ClientArgs) -> Result<()> {
     };
     tracing::info!(vault = %config.vault_dir.display(), state = %config.state_dir.display(), device = %config.device, "starting client");
     if args.once {
+        let _lock = obsidian_agent_client::lock_state(&config.state_dir, Duration::ZERO).await?;
         let mut syncer = config.syncer()?;
         let stats = obsidian_agent_client::sync_once(&mut syncer).await?;
         tracing::info!(?stats, "done");
         return Ok(());
     }
-    obsidian_agent_client::run(config, shutdown_signal()).await
+    let Some(target) = RELEASE_TARGET else {
+        tracing::info!("auto-update is off: this binary was not built by the release workflow");
+        return obsidian_agent_client::run(config, shutdown_signal()).await;
+    };
+    daemon(config, target, args.no_auto_update).await
+}
+
+/// The daemon of a release build: rolls back a fresh update that fails, and
+/// installs new releases unless `no_auto_update`.
+async fn daemon(config: ClientConfig, target: &str, no_auto_update: bool) -> Result<()> {
+    // Resolved once, before anything replaces the file: on Linux the path of
+    // a replaced executable reads as "... (deleted)".
+    let exe = match std::env::current_exe().and_then(std::fs::canonicalize) {
+        Ok(exe) => exe,
+        Err(e) => {
+            tracing::warn!("auto-update is off: cannot find the running executable: {e}");
+            return obsidian_agent_client::run(config, shutdown_signal()).await;
+        }
+    };
+    update::remove_leftovers(&exe);
+    let current: update::semver::Version = env!("CARGO_PKG_VERSION").parse()?;
+    // Handled even with --no-auto-update, so a bad update still rolls back.
+    let trial = match update::startup(&exe, &current) {
+        update::Startup::Normal => None,
+        update::Startup::Trial(trial) => {
+            tracing::info!(version = %trial.version(), "running a fresh update on trial");
+            Some(trial)
+        }
+        update::Startup::RollBack(bad) => {
+            tracing::error!(version = %bad, "this version failed {} times after the update, going back to the previous one", update::MAX_STARTS);
+            update::roll_back(&exe, &bad)?;
+            return restart_into(&exe);
+        }
+    };
+    let trial = Arc::new(Mutex::new(trial));
+    let updated_rx = start_update_tasks(&exe, target, current, no_auto_update, &trial)?;
+    let restart = Arc::new(AtomicBool::new(false));
+    let shutdown = {
+        let restart = Arc::clone(&restart);
+        async move {
+            tokio::select! {
+                () = shutdown_signal() => {}
+                Ok(version) = updated_rx => {
+                    tracing::info!(%version, "updated, restarting");
+                    restart.store(true, Ordering::SeqCst);
+                }
+            }
+        }
+    };
+    // In a task of its own, so a panic comes back here as an error and a
+    // version on trial can roll back.
+    let result = match tokio::spawn(obsidian_agent_client::run(config, shutdown)).await {
+        Ok(result) => result,
+        Err(e) => Err(anyhow::anyhow!("the client crashed: {e}")),
+    };
+    let trial = trial.lock().ok().and_then(|mut t| t.take());
+    match (result, trial) {
+        (Err(e), Some(trial)) => {
+            tracing::error!("{e:#}");
+            tracing::error!(version = %trial.version(), "the fresh update failed, going back to the previous version");
+            update::roll_back(&exe, trial.version())?;
+            restart_into(&exe)
+        }
+        (Err(e), None) => Err(e),
+        (Ok(()), trial) => {
+            if let Some(trial) = trial {
+                trial.stopped();
+            }
+            if restart.load(Ordering::SeqCst) {
+                restart_into(&exe)?;
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Confirm a version on trial once it has run [`TRIAL_PERIOD`], and look for
+/// new releases unless `no_auto_update`. The receiver gets the version
+/// installed.
+fn start_update_tasks(
+    exe: &Path,
+    target: &str,
+    current: update::semver::Version,
+    no_auto_update: bool,
+    trial: &Arc<Mutex<Option<update::Trial>>>,
+) -> Result<tokio::sync::oneshot::Receiver<update::semver::Version>> {
+    let on_trial = trial.lock().is_ok_and(|t| t.is_some());
+    if on_trial {
+        let trial = Arc::clone(trial);
+        tokio::spawn(async move {
+            tokio::time::sleep(TRIAL_PERIOD).await;
+            if let Some(trial) = trial.lock().ok().and_then(|mut t| t.take()) {
+                tracing::info!(version = %trial.version(), "update confirmed");
+                trial.confirm();
+            }
+        });
+    }
+
+    let (updated_tx, updated_rx) = tokio::sync::oneshot::channel();
+    if no_auto_update {
+        tracing::info!("auto-update is off (--no-auto-update)");
+    } else {
+        let updater = update::Updater::new(update::UpdateConfig {
+            api_url: "https://api.github.com".into(),
+            repo: UPDATE_REPO.into(),
+            asset: format!("obsidian-agent-{target}{}", std::env::consts::EXE_SUFFIX),
+            current,
+            skip: update::skipped_version(exe),
+        })?;
+        let exe = exe.to_path_buf();
+        tokio::spawn(async move {
+            // Let the initial sync go first, and a version on trial get
+            // confirmed before it installs another.
+            let delay = if on_trial {
+                TRIAL_PERIOD
+            } else {
+                Duration::ZERO
+            };
+            tokio::time::sleep(delay + Duration::from_secs(60)).await;
+            let version = updater.run(&exe, UPDATE_EVERY).await;
+            let _ = updated_tx.send(version);
+        });
+    }
+    Ok(updated_rx)
+}
+
+/// Start the new binary with the same arguments. On Unix it takes over this
+/// process, so launchd and systemd see the same PID. On Windows it starts as
+/// a new process and this one exits.
+fn restart_into(exe: &Path) -> Result<()> {
+    let mut command = std::process::Command::new(exe);
+    command.args(std::env::args_os().skip(1));
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        let e = command.exec();
+        Err(e).with_context(|| format!("cannot restart into {}", exe.display()))
+    }
+    #[cfg(not(unix))]
+    {
+        command
+            .spawn()
+            .with_context(|| format!("cannot restart into {}", exe.display()))?;
+        Ok(())
+    }
 }
 
 fn default_device() -> String {

@@ -7,9 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The client daemon updates itself from GitHub releases. It checks every 6 hours, verifies the download against GitHub's SHA-256 digest, makes sure it runs, swaps it in and restarts. A new version that crashes or keeps restarting in its first 2 minutes is rolled back and skipped. `--no-auto-update` turns updates off; builds from source never update.
+- The client takes a lock on its state folder, so a second daemon or `--once` run on the same vault stops with an error instead of syncing alongside the first.
+- Releases carry an `obsidian-agent` binary for macOS (Apple silicon and Intel), Windows and Linux (x86_64 and ARM, static musl), each with a `.sha256` file.
+- `install.sh` installs the client on macOS and Linux with one `curl ... | sh`, verifying the checksum.
+
 ### Changed
 
 - The plugin tests moved from `plugin/test/` to `plugin/tests/`, matching the Rust crates. `mise run lint:no-inline-tests` now also fails on a test in `plugin/src/`.
+- `release-plugin.yml` is now `release.yml`. The tag must match the version in `Cargo.toml` as well as `plugin/manifest.json`.
+- The launchd plist runs the binary from `~/.local/bin`, which the daemon can write to when it updates.
 
 ## [0.2.0] - 2026-12-18
 

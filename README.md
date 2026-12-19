@@ -18,7 +18,7 @@ The iPhone can't run the daemon, so phone edits reach the server only when one o
 |---|---|---|
 | `obsidian-agent-core` | `crates/core` | Vault paths (NFC, no `..`), BLAKE3 hashing, ignore rules, wire types, three-way merge, atomic writes |
 | `obsidian-agent-server` | `crates/server` | SQLite change log, blob store, axum sync API, SSE change feed, MCP tools (`rmcp`) |
-| `obsidian-agent-client` | `crates/client` | File watcher, push/pull engine, conflict handling, local state |
+| `obsidian-agent-client` | `crates/client` | File watcher, push/pull engine, conflict handling, local state, self-update from GitHub releases |
 | `obsidian-agent` | `crates/cli` | The single binary, with `server` and `client` subcommands |
 | `obsidian-agent-wasm` | `crates/wasm` | JavaScript bindings of the core crate, compiled to WebAssembly for the plugin |
 
@@ -154,6 +154,40 @@ For an ARM server, set `OA_SERVER_TARGET = "aarch64-unknown-linux-musl"` in `mis
 
 The MCP endpoint rejects `Host` headers outside loopback and `OA_PUBLIC_HOST`. The server also rescans its vault folder every 10 seconds, so you can run Claude Code on the droplet in `/var/lib/obsidian-agent/vault` and its edits sync like any other.
 
+## Install the client
+
+Each GitHub release has an `obsidian-agent` binary for macOS, Windows and Linux. On macOS and Linux, `install.sh` picks the one for your machine, checks its SHA-256 against the `.sha256` file next to it in the release, and puts it in `~/.local/bin`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sukovanej/obsidian-agent/main/install.sh | sh
+```
+
+Set `OA_VERSION=0.3.0` for a specific release, or `OA_INSTALL_DIR` for another folder. Pick one the daemon can write to, since it replaces the binary when it updates. Running the script again reinstalls.
+
+On Windows, download `obsidian-agent-x86_64-pc-windows-msvc.exe` from the [latest release](https://github.com/sukovanej/obsidian-agent/releases/latest). The other binaries are `obsidian-agent-aarch64-apple-darwin`, `obsidian-agent-x86_64-apple-darwin`, `obsidian-agent-x86_64-unknown-linux-musl` and `obsidian-agent-aarch64-unknown-linux-musl`. To fetch one by hand on a Mac, use `curl`, not a browser: macOS quarantines what a browser downloads and then refuses to run an unsigned binary.
+
+### Auto-update
+
+A release binary running as a daemon keeps itself up to date. A minute after it starts, and every 6 hours after that, it asks GitHub for the latest release. If that release is newer and has a binary for this platform, the daemon:
+
+1. downloads it into the folder the running binary is in,
+2. checks it against the SHA-256 digest GitHub lists for the asset,
+3. runs it with `--version` and expects the new version back,
+4. keeps the running binary as `obsidian-agent.old` and puts the new one in its place,
+5. finishes the sync in progress and restarts with the same arguments.
+
+On macOS and Linux the new binary takes over the same process, so launchd and systemd keep tracking it. On Windows the daemon starts the new binary and exits. The new process waits for the old one to let go of the state folder before it syncs, so two daemons never sync the same vault at once.
+
+A new version starts on trial. If it crashes or fails to start within its first 2 minutes, or gets restarted 3 times without lasting that long, the daemon puts `obsidian-agent.old` back, restarts into it, and writes the bad version to `obsidian-agent.skip` so it won't install it again. A later release installs as usual. Once the new version has run for 2 minutes, the daemon deletes `.old`. Under launchd and systemd a crash loop rolls back by itself. On Windows nothing restarts a daemon that crashed during startup, so the rollback happens on the next start.
+
+If a check or an install fails, the running binary stays as it was and the daemon tries again at the next check. It skips pre-releases. It needs write access to the binary's folder, which is why the launchd plist uses `~/.local/bin` and not `/usr/local/bin`. Leftovers of a download cut short are removed on the next start.
+
+The SHA-256 check catches a corrupted download. It doesn't prove who built the binary: the digest and the binary both come from GitHub, so anyone who can publish a release in this repository can ship code to every daemon. Downloads go over HTTPS only.
+
+On macOS the release binaries are not signed with a Developer ID. If macOS asked you to allow the daemon access to the iCloud folder, it may ask again after an update, because the permission is tied to the exact binary. Until you allow it again, the daemon logs errors and syncs nothing; it doesn't treat unreadable files as deleted.
+
+`--no-auto-update` (or `OA_NO_AUTO_UPDATE=true`) turns updates off; a version already on trial still rolls back if it fails. `--once` never updates, and neither does a binary built from source: only the release workflow builds in the name of the asset to fetch.
+
 ## Run the client as a service
 
 **macOS.** Fill in `deploy/launchd/com.obsidian-agent.client.plist`, copy it to `~/Library/LaunchAgents/` and load it with `launchctl bootstrap gui/$(id -u) <plist>`. The Obsidian iCloud vault lives under `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/`.
@@ -198,7 +232,7 @@ The iPhone's Files app hides `.obsidian`, so install it there with BRAT, a commu
 
 BRAT checks for new releases when Obsidian starts and updates the plugin.
 
-To release a new version, raise `version` in `plugin/manifest.json`, commit, then push a tag with the same version and no `v`:
+To release a new version, raise `version` in the root `Cargo.toml` and in `plugin/manifest.json`, run `cargo build` so `Cargo.lock` follows, commit, then push a tag with the same version and no `v`:
 
 ```bash
 git tag 0.1.0
@@ -208,7 +242,7 @@ git tag 0.1.0
 git push origin 0.1.0
 ```
 
-`.github/workflows/release-plugin.yml` checks that the tag matches the manifest, runs the plugin tests, and publishes a release with `main.js` and `manifest.json`. A tag with a suffix, like `0.2.0-beta.1`, becomes a pre-release.
+`.github/workflows/release.yml` checks that the tag matches both versions, runs the plugin tests, builds the client binaries, and publishes one release with all of them plus `main.js` and `manifest.json`. A tag with a suffix, like `0.2.0-beta.1`, becomes a pre-release: BRAT can install it, the daemons ignore it. A pull request that changes the workflow, `Cargo.toml` or `Cargo.lock` runs the builds, smoke-tests every binary (the Intel one under Rosetta, the ARM Linux one on an ARM runner) and publishes nothing.
 
 Then, in Obsidian, open Settings, Community plugins, enable "obsidian-agent sync", and in its settings enter the server URL and the sync API key (`mise run server:keys`, the `OA_SYNC_API_KEY` line). "Apply and sync" starts it. The device name defaults to `iphone` and shows in the server's change log.
 
@@ -237,7 +271,7 @@ Everything runs through mise tasks with pinned tools. `mise tasks` lists them.
 mise run check
 ```
 
-`check` runs what CI runs: it fails on a test in `src/` (Rust or plugin), shellcheck findings in `deploy/`, unformatted code, any clippy warning, a rustdoc warning or a failing test. The pieces on their own:
+`check` runs what CI runs: it fails on a test in `src/` (Rust or plugin), shellcheck findings in `install.sh` and `deploy/`, unformatted code, any clippy warning, a rustdoc warning or a failing test. The pieces on their own:
 
 ```bash
 mise run fmt
@@ -253,7 +287,7 @@ mise run test
 
 Conventions:
 
-- Tests live in a `tests/` directory, never in `src/`: `crates/<crate>/tests/` for the Rust crates, `plugin/tests/` for the plugin. They test through each crate's public API. `crates/server/tests/http_auth.rs` checks the header forms Claude sends, the 401 responses, the absence of OAuth discovery routes and the `Host` check. `crates/client/tests/sync.rs` starts a real server and several client vaults and covers propagation, iCloud echoes, merges, conflict copies, delete-vs-edit, evicted files, binary files, server-side edits and the live daemon.
+- Tests live in a `tests/` directory, never in `src/`: `crates/<crate>/tests/` for the Rust crates, `plugin/tests/` for the plugin. They test through each crate's public API. `crates/server/tests/http_auth.rs` checks the header forms Claude sends, the 401 responses, the absence of OAuth discovery routes and the `Host` check. `crates/client/tests/sync.rs` starts a real server and several client vaults and covers propagation, iCloud echoes, merges, conflict copies, delete-vs-edit, evicted files, binary files, server-side edits and the live daemon. `crates/client/tests/update.rs` runs the self-update against a fake GitHub API. `crates/cli/tests/install_sh.rs` runs `install.sh` against a fake release.
 - Lints are set once in the root `Cargo.toml` under `[workspace.lints]`: `clippy::pedantic` plus `unwrap_used`, `dbg_macro`, `todo` and `print_stdout`, and `unsafe_code` is forbidden. Every crate opts in with `[lints] workspace = true`. To silence a lint, use `#[expect(lint, reason = "...")]` on the narrowest item, not a crate-wide `allow`.
 - `plugin/tests/` runs the plugin's sync engine against a real server, including a round trip with the Rust client, and loads the built `main.js` against a stub of the Obsidian API. `mise run plugin:lint` type-checks with `tsc` and runs `oxlint` and `oxfmt --check`; `mise run plugin:fmt` formats with `oxfmt` and applies `oxlint` fixes.
 - `mise.toml` pins Rust (with rustfmt, clippy, the Linux musl targets and wasm32), zig, cargo-zigbuild, shellcheck, Node and the wasm-bindgen CLI. npm packages, oxlint and oxfmt included, are pinned to exact versions in `plugin/package-lock.json`. `rustfmt.toml` and `.editorconfig` set formatting. The minimum supported Rust is 1.91, set by the dependencies.

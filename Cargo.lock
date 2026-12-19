@@ -1347,11 +1347,14 @@ name = "obsidian-agent"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "axum",
  "clap",
  "dirs",
  "obsidian-agent-client",
  "obsidian-agent-core",
  "obsidian-agent-server",
+ "sha2",
+ "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -1362,6 +1365,7 @@ name = "obsidian-agent-client"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "axum",
  "chrono",
  "futures-util",
  "notify",
@@ -1370,8 +1374,10 @@ dependencies = [
  "obsidian-agent-server",
  "reqwest",
  "rusqlite",
+ "semver",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
  "tokio-util",
