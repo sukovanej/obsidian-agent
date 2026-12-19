@@ -53,7 +53,17 @@
         Invoke-WebRequest -UseBasicParsing -Uri "$url.sha256" -OutFile $sumFile
 
         $expected = ((Get-Content -Raw $sumFile).Trim() -split '\s+')[0].ToLowerInvariant()
-        $actual = (Get-FileHash -Algorithm SHA256 $tmp).Hash.ToLowerInvariant()
+        # .NET rather than Get-FileHash, which Windows PowerShell can't load
+        # when PSModulePath points at PowerShell 7's modules (for example when
+        # started from pwsh).
+        $sha = [Security.Cryptography.SHA256]::Create()
+        $stream = [IO.File]::OpenRead($tmp)
+        try {
+            $actual = -join ($sha.ComputeHash($stream) | ForEach-Object { $_.ToString('x2') })
+        } finally {
+            $stream.Dispose()
+            $sha.Dispose()
+        }
         if ($expected -ne $actual) {
             throw "checksum mismatch: expected $expected, got $actual"
         }
