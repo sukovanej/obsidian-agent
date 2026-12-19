@@ -85,14 +85,21 @@ jobs:
         run: |
           ext=""
           case "$OA_RELEASE_TARGET" in *windows*) ext=".exe" ;; esac
+          name="obsidian-agent-$OA_RELEASE_TARGET$ext"
           mkdir dist
-          cp "target/$OA_RELEASE_TARGET/release/obsidian-agent$ext" "dist/obsidian-agent-$OA_RELEASE_TARGET$ext"
+          cp "target/$OA_RELEASE_TARGET/release/obsidian-agent$ext" "dist/$name"
+          # For install.sh. The daemon reads the digest GitHub lists instead.
+          cd dist
+          if command -v sha256sum >/dev/null; then sha256sum "$name"; else shasum -a 256 "$name"; fi >"$name.sha256"
       - name: Install Rosetta
         if: matrix.target == 'x86_64-apple-darwin'
         run: softwareupdate --install-rosetta --agree-to-license
       - name: Smoke test
         shell: bash
-        run: dist/obsidian-agent-* --version
+        run: |
+          for bin in dist/obsidian-agent-*; do
+            case "$bin" in *.sha256) ;; *) "$bin" --version ;; esac
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: binary-${{ matrix.target }}

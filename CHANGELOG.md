@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The client daemon updates itself from GitHub releases. It checks every 6 hours, verifies the download against GitHub's SHA-256 digest, makes sure it runs, swaps it in and restarts. A new version that crashes or keeps restarting in its first 2 minutes is rolled back and skipped. `--no-auto-update` turns updates off; builds from source never update.
 - The client takes a lock on its state folder, so a second daemon or `--once` run on the same vault stops with an error instead of syncing alongside the first.
-- Releases carry an `obsidian-agent` binary for macOS (Apple silicon and Intel), Windows and Linux (x86_64 and ARM, static musl).
+- Releases carry an `obsidian-agent` binary for macOS (Apple silicon and Intel), Windows and Linux (x86_64 and ARM, static musl), each with a `.sha256` file.
+- `install.sh` installs the client on macOS and Linux with one `curl ... | sh`, verifying the checksum.
 
 ### Changed
 

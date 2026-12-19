@@ -156,21 +156,15 @@ The MCP endpoint rejects `Host` headers outside loopback and `OA_PUBLIC_HOST`. T
 
 ## Install the client
 
-Each GitHub release has an `obsidian-agent` binary for macOS, Windows and Linux. Download it with `curl`, not a browser: macOS quarantines what a browser downloads and then refuses to run an unsigned binary. On an Apple silicon Mac:
+Each GitHub release has an `obsidian-agent` binary for macOS, Windows and Linux. On macOS and Linux, `install.sh` picks the one for your machine, checks its SHA-256 against the `.sha256` file next to it in the release, and puts it in `~/.local/bin`:
 
 ```bash
-mkdir -p ~/.local/bin
+curl -fsSL https://raw.githubusercontent.com/sukovanej/obsidian-agent/main/install.sh | sh
 ```
 
-```bash
-curl -fL -o ~/.local/bin/obsidian-agent https://github.com/sukovanej/obsidian-agent/releases/latest/download/obsidian-agent-aarch64-apple-darwin
-```
+Set `OA_VERSION=0.3.0` for a specific release, or `OA_INSTALL_DIR` for another folder. Pick one the daemon can write to, since it replaces the binary when it updates. Running the script again reinstalls.
 
-```bash
-chmod +x ~/.local/bin/obsidian-agent
-```
-
-The other binaries are `obsidian-agent-x86_64-apple-darwin` (Intel Mac), `obsidian-agent-x86_64-pc-windows-msvc.exe`, `obsidian-agent-x86_64-unknown-linux-musl` and `obsidian-agent-aarch64-unknown-linux-musl`.
+On Windows, download `obsidian-agent-x86_64-pc-windows-msvc.exe` from the [latest release](https://github.com/sukovanej/obsidian-agent/releases/latest). The other binaries are `obsidian-agent-aarch64-apple-darwin`, `obsidian-agent-x86_64-apple-darwin`, `obsidian-agent-x86_64-unknown-linux-musl` and `obsidian-agent-aarch64-unknown-linux-musl`. To fetch one by hand on a Mac, use `curl`, not a browser: macOS quarantines what a browser downloads and then refuses to run an unsigned binary.
 
 ### Auto-update
 
@@ -277,7 +271,7 @@ Everything runs through mise tasks with pinned tools. `mise tasks` lists them.
 mise run check
 ```
 
-`check` runs what CI runs: it fails on a test in `src/` (Rust or plugin), shellcheck findings in `deploy/`, unformatted code, any clippy warning, a rustdoc warning or a failing test. The pieces on their own:
+`check` runs what CI runs: it fails on a test in `src/` (Rust or plugin), shellcheck findings in `install.sh` and `deploy/`, unformatted code, any clippy warning, a rustdoc warning or a failing test. The pieces on their own:
 
 ```bash
 mise run fmt
@@ -293,7 +287,7 @@ mise run test
 
 Conventions:
 
-- Tests live in a `tests/` directory, never in `src/`: `crates/<crate>/tests/` for the Rust crates, `plugin/tests/` for the plugin. They test through each crate's public API. `crates/server/tests/http_auth.rs` checks the header forms Claude sends, the 401 responses, the absence of OAuth discovery routes and the `Host` check. `crates/client/tests/sync.rs` starts a real server and several client vaults and covers propagation, iCloud echoes, merges, conflict copies, delete-vs-edit, evicted files, binary files, server-side edits and the live daemon. `crates/client/tests/update.rs` runs the self-update against a fake GitHub API.
+- Tests live in a `tests/` directory, never in `src/`: `crates/<crate>/tests/` for the Rust crates, `plugin/tests/` for the plugin. They test through each crate's public API. `crates/server/tests/http_auth.rs` checks the header forms Claude sends, the 401 responses, the absence of OAuth discovery routes and the `Host` check. `crates/client/tests/sync.rs` starts a real server and several client vaults and covers propagation, iCloud echoes, merges, conflict copies, delete-vs-edit, evicted files, binary files, server-side edits and the live daemon. `crates/client/tests/update.rs` runs the self-update against a fake GitHub API. `crates/cli/tests/install_sh.rs` runs `install.sh` against a fake release.
 - Lints are set once in the root `Cargo.toml` under `[workspace.lints]`: `clippy::pedantic` plus `unwrap_used`, `dbg_macro`, `todo` and `print_stdout`, and `unsafe_code` is forbidden. Every crate opts in with `[lints] workspace = true`. To silence a lint, use `#[expect(lint, reason = "...")]` on the narrowest item, not a crate-wide `allow`.
 - `plugin/tests/` runs the plugin's sync engine against a real server, including a round trip with the Rust client, and loads the built `main.js` against a stub of the Obsidian API. `mise run plugin:lint` type-checks with `tsc` and runs `oxlint` and `oxfmt --check`; `mise run plugin:fmt` formats with `oxfmt` and applies `oxlint` fixes.
 - `mise.toml` pins Rust (with rustfmt, clippy, the Linux musl targets and wasm32), zig, cargo-zigbuild, shellcheck, Node and the wasm-bindgen CLI. npm packages, oxlint and oxfmt included, are pinned to exact versions in `plugin/package-lock.json`. `rustfmt.toml` and `.editorconfig` set formatting. The minimum supported Rust is 1.91, set by the dependencies.

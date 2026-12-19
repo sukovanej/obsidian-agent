@@ -1347,11 +1347,14 @@ name = "obsidian-agent"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "axum",
  "clap",
  "dirs",
  "obsidian-agent-client",
  "obsidian-agent-core",
  "obsidian-agent-server",
+ "sha2",
+ "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
