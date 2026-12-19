@@ -38,10 +38,14 @@ env = { RUSTDOCFLAGS = "-D warnings" }
 run = "cargo doc --workspace --no-deps --locked"
 
 [tasks."lint:no-inline-tests"]
-description = "Fail if a test module is in src/ instead of tests/"
+description = "Fail if a test is in src/ instead of tests/"
 run = '''
 if grep -rnE '#\[cfg\(test\)\]|#\[(tokio::)?test\]' crates/*/src; then
   echo "error: tests belong in crates/<crate>/tests/, not in src/" >&2
+  exit 1
+fi
+if find plugin/src -name '*.test.ts' | grep . || grep -rnE '"node:test"' plugin/src; then
+  echo "error: tests belong in plugin/tests/, not in plugin/src/" >&2
   exit 1
 fi
 '''
@@ -105,7 +109,7 @@ description = "Plugin tests: sync engine against a real server, the bundle again
 depends = ["plugin:build"]
 run = [
   "cargo build -p obsidian-agent --locked",
-  "cd plugin && node --test test/",
+  "cd plugin && node --test tests/",
 ]
 
 [tasks."plugin:install"]
