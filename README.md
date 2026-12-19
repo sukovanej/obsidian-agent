@@ -237,7 +237,7 @@ Everything runs through mise tasks with pinned tools. `mise tasks` lists them.
 mise run check
 ```
 
-`check` runs what CI runs: it fails on an inline test module in `src/`, shellcheck findings in `deploy/`, unformatted code, any clippy warning, a rustdoc warning or a failing test. The pieces on their own:
+`check` runs what CI runs: it fails on a test in `src/` (Rust or plugin), shellcheck findings in `deploy/`, unformatted code, any clippy warning, a rustdoc warning or a failing test. The pieces on their own:
 
 ```bash
 mise run fmt
@@ -253,9 +253,9 @@ mise run test
 
 Conventions:
 
-- Tests live in `crates/<crate>/tests/`, never in `src/`. They test through each crate's public API. `crates/server/tests/http_auth.rs` checks the header forms Claude sends, the 401 responses, the absence of OAuth discovery routes and the `Host` check. `crates/client/tests/sync.rs` starts a real server and several client vaults and covers propagation, iCloud echoes, merges, conflict copies, delete-vs-edit, evicted files, binary files, server-side edits and the live daemon.
+- Tests live in a `tests/` directory, never in `src/`: `crates/<crate>/tests/` for the Rust crates, `plugin/tests/` for the plugin. They test through each crate's public API. `crates/server/tests/http_auth.rs` checks the header forms Claude sends, the 401 responses, the absence of OAuth discovery routes and the `Host` check. `crates/client/tests/sync.rs` starts a real server and several client vaults and covers propagation, iCloud echoes, merges, conflict copies, delete-vs-edit, evicted files, binary files, server-side edits and the live daemon.
 - Lints are set once in the root `Cargo.toml` under `[workspace.lints]`: `clippy::pedantic` plus `unwrap_used`, `dbg_macro`, `todo` and `print_stdout`, and `unsafe_code` is forbidden. Every crate opts in with `[lints] workspace = true`. To silence a lint, use `#[expect(lint, reason = "...")]` on the narrowest item, not a crate-wide `allow`.
-- `plugin/test/` runs the plugin's sync engine against a real server, including a round trip with the Rust client, and loads the built `main.js` against a stub of the Obsidian API. `mise run plugin:lint` type-checks with `tsc` and runs `oxlint` and `oxfmt --check`; `mise run plugin:fmt` formats with `oxfmt` and applies `oxlint` fixes.
+- `plugin/tests/` runs the plugin's sync engine against a real server, including a round trip with the Rust client, and loads the built `main.js` against a stub of the Obsidian API. `mise run plugin:lint` type-checks with `tsc` and runs `oxlint` and `oxfmt --check`; `mise run plugin:fmt` formats with `oxfmt` and applies `oxlint` fixes.
 - `mise.toml` pins Rust (with rustfmt, clippy, the Linux musl targets and wasm32), zig, cargo-zigbuild, shellcheck, Node and the wasm-bindgen CLI. npm packages, oxlint and oxfmt included, are pinned to exact versions in `plugin/package-lock.json`. `rustfmt.toml` and `.editorconfig` set formatting. The minimum supported Rust is 1.91, set by the dependencies.
 - CI (`.github/workflows/ci.yml`) installs the same pinned tools with `jdx/mise-action`, runs `mise run check` and `mise run build:server` on Linux, runs the tests on macOS and Windows, and builds with Rust 1.91.
 
