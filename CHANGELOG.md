@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-20
+
 ### Added
 
 - The client daemon updates itself from GitHub releases. It checks every 6 hours, verifies the download against GitHub's SHA-256 digest, makes sure it runs, swaps it in and restarts. A new version that crashes or keeps restarting in its first 2 minutes is rolled back and skipped. `--no-auto-update` turns updates off; builds from source never update.
@@ -46,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An Obsidian plugin that syncs a vault straight with the server, using the Rust core compiled to WebAssembly.
 - Droplet provisioning, systemd units, a Caddyfile and a launchd plist for macOS clients.
 
-[Unreleased]: https://github.com/sukovanej/obsidian-agent/compare/0.2.0...HEAD
+[Unreleased]: https://github.com/sukovanej/obsidian-agent/compare/0.3.0...HEAD
+[0.3.0]: https://github.com/sukovanej/obsidian-agent/compare/0.2.0...0.3.0
 [0.2.0]: https://github.com/sukovanej/obsidian-agent/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/sukovanej/obsidian-agent/releases/tag/0.1.0
