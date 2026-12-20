@@ -92,7 +92,7 @@ pub async fn put_file(
     let outcome = state
         .with_store(move |s| s.write(&path, &body, &base, &device))
         .await?;
-    Ok(state.respond(outcome))
+    Ok(state.respond("put", outcome))
 }
 
 pub async fn delete_file(
@@ -106,7 +106,7 @@ pub async fn delete_file(
     let outcome = state
         .with_store(move |s| s.delete(&path, &base, &device))
         .await?;
-    Ok(state.respond(outcome))
+    Ok(state.respond("delete", outcome))
 }
 
 /// Server-sent events. Sends the current head right away, then the new head
@@ -125,21 +125,33 @@ pub async fn events(
     });
     // Ends when the server shuts down; otherwise every connected daemon would
     // hold graceful shutdown open forever.
+    let open = state.metrics.event_stream();
     let stream = initial
         .chain(updates)
-        .take_until(state.shutdown.clone().cancelled_owned());
+        .take_until(state.shutdown.clone().cancelled_owned())
+        // Counted as open until the stream is dropped.
+        .inspect(move |_| {
+            let _ = &open;
+        });
     Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(20))))
 }
 
 impl AppState {
-    fn respond(&self, outcome: WriteOutcome) -> Response {
+    fn respond(&self, operation: &'static str, outcome: WriteOutcome) -> Response {
         match outcome {
             WriteOutcome::Written(entry) => {
+                self.metrics.sync_write(operation, "written");
                 self.notify(entry.rev);
                 Json(entry).into_response()
             }
-            WriteOutcome::Unchanged(entry) => Json(entry).into_response(),
-            WriteOutcome::Conflict(entry) => (StatusCode::CONFLICT, Json(entry)).into_response(),
+            WriteOutcome::Unchanged(entry) => {
+                self.metrics.sync_write(operation, "unchanged");
+                Json(entry).into_response()
+            }
+            WriteOutcome::Conflict(entry) => {
+                self.metrics.sync_write(operation, "conflict");
+                (StatusCode::CONFLICT, Json(entry)).into_response()
+            }
         }
     }
 }

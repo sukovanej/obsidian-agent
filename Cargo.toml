@@ -46,6 +46,9 @@ getrandom = "0.3"
 globset = "0.4"
 notify = "8.2"
 notify-debouncer-full = "0.7"
+opentelemetry = { version = "0.33", default-features = false, features = ["trace", "metrics"] }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "reqwest-blocking-client", "reqwest-rustls", "trace", "metrics"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace", "metrics"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream", "query", "http2"] }
 rmcp = { version = "3.12", features = ["server", "macros", "schemars", "transport-streamable-http-server"] }
 rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
@@ -60,6 +63,7 @@ tokio = { version = "1", features = ["full"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 tokio-util = "0.7"
 tracing = "0.1"
+tracing-opentelemetry = { version = "0.34", default-features = false }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 unicode-normalization = "0.1"
 walkdir = "2"
