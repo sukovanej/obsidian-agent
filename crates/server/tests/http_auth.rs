@@ -83,6 +83,11 @@ async fn mcp_accepts_the_key_in_claude_header_forms() {
             body.contains(r#""serverInfo":{"name":"obsidian-agent""#),
             "{name}: {body}"
         );
+        assert!(
+            body.contains(r#""title":"Obsidian Agent""#)
+                && body.contains(r#""websiteUrl":"https://github.com/sukovanej/obsidian-agent""#),
+            "{name}: {body}"
+        );
     }
 }
 

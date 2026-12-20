@@ -467,10 +467,15 @@ impl VaultTools {
 impl ServerHandler for VaultTools {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new(
-                "obsidian-agent",
-                env!("CARGO_PKG_VERSION"),
-            ))
+            .with_server_info(
+                Implementation::new("obsidian-agent", env!("CARGO_PKG_VERSION"))
+                    .with_title("Obsidian Agent")
+                    .with_description(
+                        "Read, search and edit the notes of an Obsidian vault, with every \
+                         change versioned",
+                    )
+                    .with_website_url("https://github.com/sukovanej/obsidian-agent"),
+            )
             .with_instructions(INSTRUCTIONS)
     }
 }

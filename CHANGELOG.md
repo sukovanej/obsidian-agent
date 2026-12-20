@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Releases carry an `obsidian-agent` binary for macOS (Apple silicon and Intel), Windows and Linux (x86_64 and ARM, static musl), each with a `.sha256` file.
 - `install.sh` installs the client on macOS and Linux with one `curl ... | sh`, verifying the checksum.
 - `install.ps1` does the same on Windows with `irm ... | iex`, and adds the install folder to the user PATH.
+- The MCP server's `serverInfo` now has a title ("Obsidian Agent"), a description and the repository URL, alongside the name and version.
 
 ### Changed
 
