@@ -50,14 +50,17 @@ pub struct ServerConfig {
 pub struct AppState {
     store: Arc<Mutex<Store>>,
     events: broadcast::Sender<u64>,
+    /// Ends the long-lived event streams when the server stops.
+    shutdown: CancellationToken,
 }
 
 impl AppState {
-    pub fn new(store: Store) -> Self {
+    pub fn new(store: Store, shutdown: CancellationToken) -> Self {
         let (events, _) = broadcast::channel(256);
         Self {
             store: Arc::new(Mutex::new(store)),
             events,
+            shutdown,
         }
     }
 
@@ -149,7 +152,7 @@ pub async fn serve_on(
         tracing::warn!("the sync and MCP API keys are the same; use two different keys");
     }
     let store = Store::open(&config.data_dir, &config.vault_dir)?;
-    let state = AppState::new(store);
+    let state = AppState::new(store, shutdown.clone());
 
     let initial = state.with_store(Store::reconcile).await?;
     if !initial.is_empty() {
@@ -166,11 +169,28 @@ pub async fn serve_on(
 
     tracing::info!(addr = %listener.local_addr()?, vault = %config.vault_dir.display(), "serving");
     let app = app(&state, &config, &shutdown);
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async move { shutdown.cancelled_owned().await })
-        .await?;
+    let server = axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown.clone().cancelled_owned())
+        .into_future();
+    // Event streams and MCP sessions end on shutdown. Anything else still
+    // open, such as a large upload, gets a short grace period, so a restart
+    // never waits for systemd to kill the process.
+    let deadline = async {
+        shutdown.cancelled().await;
+        tokio::time::sleep(SHUTDOWN_GRACE).await;
+    };
+    tokio::select! {
+        result = server => result?,
+        () = deadline => tracing::warn!(
+            "requests still open {}s after shutdown began; stopping anyway",
+            SHUTDOWN_GRACE.as_secs()
+        ),
+    }
     Ok(())
 }
+
+/// How long requests still in flight get to finish once shutdown begins.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
 
 async fn rescan_loop(state: AppState, every: Duration, shutdown: CancellationToken) {
     let mut ticker = tokio::time::interval(every);
