@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-20
+
 ### Added
 
 - The server exports OpenTelemetry traces and metrics over OTLP/HTTP when the standard `OTEL_EXPORTER_OTLP_*` variables are set. It opens a span for every HTTP request and MCP tool call, continuing a caller's W3C `traceparent`, and records request and tool call durations, sync writes by outcome, rescan changes and open change feeds. Export is off by default, and nothing exported contains note paths or content.
@@ -60,7 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An Obsidian plugin that syncs a vault straight with the server, using the Rust core compiled to WebAssembly.
 - Droplet provisioning, systemd units, a Caddyfile and a launchd plist for macOS clients.
 
-[Unreleased]: https://github.com/sukovanej/obsidian-agent/compare/0.3.0...HEAD
+[Unreleased]: https://github.com/sukovanej/obsidian-agent/compare/0.4.0...HEAD
+[0.4.0]: https://github.com/sukovanej/obsidian-agent/compare/0.3.0...0.4.0
 [0.3.0]: https://github.com/sukovanej/obsidian-agent/compare/0.2.0...0.3.0
 [0.2.0]: https://github.com/sukovanej/obsidian-agent/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/sukovanej/obsidian-agent/releases/tag/0.1.0
