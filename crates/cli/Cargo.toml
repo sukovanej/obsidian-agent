@@ -16,8 +16,12 @@ obsidian-agent-client.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 dirs.workspace = true
+opentelemetry.workspace = true
+opentelemetry-otlp.workspace = true
+opentelemetry_sdk.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+tracing-opentelemetry.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The server exports OpenTelemetry traces and metrics over OTLP/HTTP when the standard `OTEL_EXPORTER_OTLP_*` variables are set. It opens a span for every HTTP request and MCP tool call, continuing a caller's W3C `traceparent`, and records request and tool call durations, sync writes by outcome, rescan changes and open change feeds. Export is off by default, and nothing exported contains note paths or content.
+
 ### Removed
 
 - The droplet provisioning: `deploy/provision.sh`, its pinned tools, the systemd units, the Caddyfile and the `server:provision`, `server:deploy`, `server:keys` and `server:logs` tasks. The README's "Run the server" section lists what the server needs. `build:server` still builds a static Linux binary, and the launchd plist for macOS clients stays in `deploy/launchd/`.

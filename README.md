@@ -115,6 +115,36 @@ It speaks plain HTTP, so put Caddy or another TLS proxy in front, with response 
 
 The server rescans its vault folder (`<data-dir>/vault` unless `--vault` says otherwise) every 10 seconds, so you can run Claude Code in that folder on the server and its edits sync like any other.
 
+## Traces and metrics
+
+The server can export OpenTelemetry traces and metrics over OTLP/HTTP (protobuf). Export is off by default. Set the standard OpenTelemetry variables to turn it on, for example in the service's environment file:
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.example.com
+OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer%20TOKEN
+```
+
+A signal is exported when `OTEL_EXPORTER_OTLP_ENDPOINT` or its own endpoint (`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`) is set, or when `OTEL_TRACES_EXPORTER` or `OTEL_METRICS_EXPORTER` is `otlp`. Setting either of those to `none` turns that signal off, and `OTEL_SDK_DISABLED=true` turns off both. The server refuses to start if `OTEL_EXPORTER_OTLP_PROTOCOL` asks for anything but `http/protobuf`, since sending HTTP to a collector's gRPC port would fail silently. The exporter reads the other `OTEL_EXPORTER_OTLP_*` variables (headers, timeout, `gzip` compression), the batch span processor reads `OTEL_BSP_*`, and the metric reader reads `OTEL_METRIC_EXPORT_INTERVAL`. `service.name` defaults to `obsidian-agent-server`; `OTEL_SERVICE_NAME` or `OTEL_RESOURCE_ATTRIBUTES` override it.
+
+Spans:
+
+- One server span per HTTP request, named after the route (`PUT /api/files/{*path}`). It continues a W3C `traceparent` sent by the caller.
+- One span per MCP tool call (`tools/call read_note`), a child of the `POST /mcp` request that carried it, with the tool name and MCP session id.
+
+Metrics:
+
+| Name | Type | Attributes |
+|---|---|---|
+| `http.server.request.duration` | histogram, seconds, up to the response headers | method, route, status code |
+| `mcp.server.operation.duration` | histogram, seconds | tool name, `error.type` when the call failed |
+| `obsidian_agent.sync.writes` | counter | `put` or `delete`, and `written`, `unchanged` or `conflict` |
+| `obsidian_agent.rescan.changes` | counter | |
+| `obsidian_agent.events.streams` | up-down counter of open `/api/events` feeds, about one per connected daemon | |
+
+No span or metric carries a note path, note content or search query. Routes appear as their template and tool calls by name only. Only the two kinds of span above are exported, with no log lines attached, whatever `RUST_LOG` says. Spans from dependencies, such as rmcp's, which hold whole MCP messages at trace level, stay out of the export. The server's spans also stay out of the console log. Only the server exports; the client daemon logs to stderr as before.
+
+Request spans start before the API key check, so a caller without a key still gets a span (and a 401), and its `traceparent` decides whether that request is sampled.
+
 ## Install the client
 
 Each GitHub release has an `obsidian-agent` binary for macOS, Windows and Linux. On macOS and Linux, `install.sh` picks the one for your machine, checks its SHA-256 against the `.sha256` file next to it in the release, and puts it in `~/.local/bin`:

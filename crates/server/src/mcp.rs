@@ -5,14 +5,21 @@
 
 use obsidian_agent_core::{Base, FileEntry, VaultPath};
 use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
-use rmcp::{ServerHandler, tool, tool_handler, tool_router};
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    ServerCapabilities, ServerConfig,
+};
+use rmcp::service::RequestContext;
+use rmcp::{ErrorData, RoleServer, ServerHandler, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use tracing::Instrument as _;
 
 use crate::AppState;
 use crate::store::WriteOutcome;
+use crate::telemetry::HttpContext;
 
 /// Device name recorded in the change log for edits made through MCP.
 pub const MCP_DEVICE: &str = "mcp";
@@ -465,6 +472,40 @@ impl VaultTools {
 )]
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for VaultTools {
+    /// The router's dispatch, in a span with the call's duration recorded.
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        // An unknown name would add a metric series per typo.
+        let tool = if self.tool_router.has_route(&request.name) {
+            request.name.to_string()
+        } else {
+            "_OTHER".to_owned()
+        };
+        let http = context.extensions.get::<axum::http::request::Parts>();
+        let session = http
+            .and_then(|p| p.headers.get("mcp-session-id"))
+            .and_then(|v| v.to_str().ok());
+        let parent = http.and_then(|p| p.extensions.get::<HttpContext>());
+        let call = self.state.metrics.tool_call(&tool, session, parent);
+        let span = call.span();
+        let result = self
+            .tool_router
+            .call(ToolCallContext::new(self, request, context))
+            .instrument(span)
+            .await;
+        match &result {
+            Err(e) => call.finish(Some(&e.code.0.to_string())),
+            Ok(CallToolResponse::Complete(r)) if r.is_error == Some(true) => {
+                call.finish(Some("tool_error"));
+            }
+            Ok(_) => call.finish(None),
+        }
+        result
+    }
+
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(
