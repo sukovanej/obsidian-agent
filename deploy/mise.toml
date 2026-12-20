@@ -1,6 +1,0 @@
-# Tools pinned on the droplet. provision.sh installs these with mise and
-# links them into /usr/local/bin, so systemd always runs the pinned version.
-# To upgrade, change a version here and run `mise run server:provision`.
-
-[tools]
-caddy = "2.11.9"

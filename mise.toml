@@ -12,8 +12,8 @@ node = "26.15.1"
 "github:wasm-bindgen/wasm-bindgen" = "0.2.130"
 
 [env]
-# Linux target of the droplet binary. DigitalOcean droplets are x86_64; set
-# aarch64-unknown-linux-musl in mise.local.toml for an ARM server.
+# Linux target of `build:server`. Set aarch64-unknown-linux-musl in
+# mise.local.toml for an ARM server.
 OA_SERVER_TARGET = "{{ get_env(name='OA_SERVER_TARGET', default='x86_64-unknown-linux-musl') }}"
 
 [tasks.fmt]
@@ -51,8 +51,8 @@ fi
 '''
 
 [tasks."lint:shell"]
-description = "Shellcheck the deploy scripts and install.sh"
-run = "shellcheck install.sh deploy/*.sh"
+description = "Shellcheck install.sh"
+run = "shellcheck install.sh"
 
 [tasks.check]
 description = "Everything CI runs"
@@ -60,7 +60,7 @@ depends = ["lint:no-inline-tests", "lint:shell", "fmt:check", "lint", "doc", "pl
 run = "cargo test --workspace --locked"
 
 [tasks."build:server"]
-description = "Build a static Linux binary for the droplet"
+description = "Build a static Linux binary of the server"
 run = "cargo zigbuild --release --locked --target $OA_SERVER_TARGET -p obsidian-agent"
 
 # Obsidian plugin (plugin/). The engine is TypeScript around the Rust core,
@@ -123,67 +123,4 @@ dest="${usage_vault}/.obsidian/plugins/obsidian-agent"
 mkdir -p "$dest"
 cp plugin/dist/main.js plugin/dist/manifest.json "$dest/"
 echo "installed into $dest; enable it under Settings, Community plugins"
-'''
-
-# Droplet tasks. Put the target in mise.local.toml (git-ignored):
-#   [env]
-#   OA_SSH = "root@203.0.113.10"
-#   OA_PUBLIC_HOST = "vault.example.com"
-
-[tasks."server:provision"]
-description = "Set up or upgrade the droplet: pinned tools, users, config, services"
-depends = ["build:server"]
-shell = "bash -c"
-run = '''
-set -euo pipefail
-: "${OA_SSH:?set OA_SSH in mise.local.toml, e.g. root@203.0.113.10}"
-: "${OA_PUBLIC_HOST:?set OA_PUBLIC_HOST in mise.local.toml, e.g. vault.example.com}"
-stage=/tmp/obsidian-agent-deploy
-ssh "$OA_SSH" "rm -rf $stage && mkdir -p $stage"
-scp -q deploy/provision.sh deploy/mise.toml deploy/Caddyfile deploy/site.caddy deploy/*.service \
-  "target/$OA_SERVER_TARGET/release/obsidian-agent" "$OA_SSH:$stage/"
-ssh -t "$OA_SSH" "sudo bash $stage/provision.sh '$OA_PUBLIC_HOST'; status=\$?; rm -rf $stage; exit \$status"
-echo "==> checking https://$OA_PUBLIC_HOST/health from here"
-for _ in $(seq 1 30); do
-  curl -fsS "https://$OA_PUBLIC_HOST/health" >/dev/null 2>&1 && { echo "ok"; exit 0; }
-  sleep 2
-done
-echo "error: https://$OA_PUBLIC_HOST/health did not answer; check DNS and mise run server:logs" >&2
-exit 1
-'''
-
-[tasks."server:deploy"]
-description = "Build and ship a new obsidian-agent binary to the droplet"
-depends = ["build:server"]
-shell = "bash -c"
-run = '''
-set -euo pipefail
-: "${OA_SSH:?set OA_SSH in mise.local.toml, e.g. root@203.0.113.10}"
-scp -q "target/$OA_SERVER_TARGET/release/obsidian-agent" "$OA_SSH:/tmp/obsidian-agent.new"
-ssh -t "$OA_SSH" 'sudo sh -euc "
-  install -m 0755 /tmp/obsidian-agent.new /usr/local/bin/obsidian-agent
-  rm -f /tmp/obsidian-agent.new
-  systemctl restart obsidian-agent
-  for i in \$(seq 1 20); do curl -fsS http://127.0.0.1:8787/health >/dev/null 2>&1 && break; sleep 0.5; done
-  curl -fsS http://127.0.0.1:8787/health >/dev/null
-  obsidian-agent --version
-"'
-'''
-
-[tasks."server:keys"]
-description = "Print the droplet's API keys"
-shell = "bash -c"
-run = '''
-set -euo pipefail
-: "${OA_SSH:?set OA_SSH in mise.local.toml}"
-ssh "$OA_SSH" "sudo grep _API_KEY= /etc/obsidian-agent/obsidian-agent.env"
-'''
-
-[tasks."server:logs"]
-description = "Follow obsidian-agent and Caddy logs on the droplet"
-shell = "bash -c"
-run = '''
-set -euo pipefail
-: "${OA_SSH:?set OA_SSH in mise.local.toml}"
-ssh -t "$OA_SSH" "sudo journalctl -u obsidian-agent -u caddy -f -n 100"
 '''

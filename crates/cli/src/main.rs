@@ -23,7 +23,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Run the sync hub and MCP endpoint (on the droplet).
+    /// Run the sync hub and MCP endpoint (on the server).
     Server(ServerArgs),
     /// Keep a local vault in step with the server (on each computer).
     Client(ClientArgs),
