@@ -1,16 +1,17 @@
 # obsidian-agent
 
-Keeps an Obsidian vault in sync between your computers and your own server, and lets Claude read and edit the server's copy over MCP.
+Keeps an Obsidian vault in sync between your phone, your computers and your own server, and lets Claude read and edit the server's copy over MCP.
 
-iCloud keeps syncing between the iPhone and the computers. On each computer, `obsidian-agent client` runs as a daemon and syncs the same vault folder with the server. On the server, `obsidian-agent server` stores the canonical copy as plain files, serves the sync API, and exposes MCP tools at `/mcp`.
+On each computer, `obsidian-agent client` runs as a daemon and syncs a vault folder with the server. On the iPhone, the Obsidian plugin in `plugin/` does the same job inside the Obsidian app. On the server, `obsidian-agent server` stores the canonical copy as plain files, serves the sync API, and exposes MCP tools at `/mcp`.
 
 ```
-iPhone ──iCloud──┬── Windows PC   (client) ──┐
-                 └── Personal Mac (client) ──┼── HTTPS ── server (sync + MCP) ── Claude
-Work Mac         (client, no iCloud) ────────┘
+iPhone       (plugin) ──┐
+Windows PC   (client) ──┤
+Personal Mac (client) ──┼── HTTPS ── server (sync + MCP) ── Claude
+Work Mac     (client) ──┘
 ```
 
-The iPhone can't run the daemon, so phone edits reach the server only when one of the iCloud computers is awake and running the client.
+Every device talks to the server directly. No device has to stay awake for another one's edits to arrive.
 
 ## Layout
 
@@ -181,25 +182,25 @@ If a check or an install fails, the running binary stays as it was and the daemo
 
 The SHA-256 check catches a corrupted download. It doesn't prove who built the binary: the digest and the binary both come from GitHub, so anyone who can publish a release in this repository can ship code to every daemon. Downloads go over HTTPS only.
 
-On macOS the release binaries are not signed with a Developer ID. If macOS asked you to allow the daemon access to the iCloud folder, it may ask again after an update, because the permission is tied to the exact binary. Until you allow it again, the daemon logs errors and syncs nothing; it doesn't treat unreadable files as deleted.
+On macOS the release binaries are not signed with a Developer ID. If macOS asked you to allow the daemon access to the vault folder, it may ask again after an update, because the permission is tied to the exact binary. Until you allow it again, the daemon logs errors and syncs nothing; it doesn't treat unreadable files as deleted.
 
 `--no-auto-update` (or `OA_NO_AUTO_UPDATE=true`) turns updates off; a version already on trial still rolls back if it fails. `--once` never updates, and neither does a binary built from source: only the release workflow builds in the name of the asset to fetch.
 
 ## Run the client as a service
 
-**macOS.** Fill in `deploy/launchd/com.obsidian-agent.client.plist`, copy it to `~/Library/LaunchAgents/` and load it with `launchctl bootstrap gui/$(id -u) <plist>`. The Obsidian iCloud vault lives under `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/`.
+**macOS.** Fill in `deploy/launchd/com.obsidian-agent.client.plist`, copy it to `~/Library/LaunchAgents/` and load it with `launchctl bootstrap gui/$(id -u) <plist>`.
 
 **Windows.** For now, use a logon task:
 
 ```powershell
-schtasks /Create /TN obsidian-agent /SC ONLOGON /TR "$env:LOCALAPPDATA\Programs\obsidian-agent\obsidian-agent.exe client --vault C:\Users\YOU\iCloudDrive\iCloud~md~obsidian\VAULT --server https://vault.example.com --api-key SYNC_KEY"
+schtasks /Create /TN obsidian-agent /SC ONLOGON /TR "$env:LOCALAPPDATA\Programs\obsidian-agent\obsidian-agent.exe client --vault C:\Users\YOU\Documents\VAULT --server https://vault.example.com --api-key SYNC_KEY"
 ```
 
 **Work laptop.** `--only Work` limits sync to one folder, so personal notes stay off the machine.
 
 ## Sync the iPhone with the plugin
 
-The iPhone can't run the client daemon, so `plugin/` is an Obsidian plugin that does the same job inside the Obsidian app. Its sync engine is a TypeScript port of `crates/client/src/sync.rs`. Hashing, path normalization, ignore rules and merging come from the Rust core crate compiled to WebAssembly, so the phone merges exactly like the Macs.
+The iPhone can't run the client daemon, so `plugin/` is an Obsidian plugin that does the same job inside the Obsidian app. Its sync engine is a TypeScript port of `crates/client/src/sync.rs`. Hashing, path normalization, ignore rules and merging come from the Rust core crate compiled to WebAssembly, so the phone merges exactly like the desktop clients.
 
 How it behaves:
 
@@ -208,7 +209,7 @@ How it behaves:
 - Conflicts work as on the desktop: a clean three-way merge when possible, otherwise a `Name (conflict iphone 2026-12-18 0930).md` copy and a notice.
 - `.obsidian/` doesn't sync through the plugin, except CSS snippets in `.obsidian/snippets/`. An agent can write a snippet over MCP and it shows up under Settings, Appearance, CSS snippets, where you turn it on. With "Only sync these folders" set, add `.obsidian/snippets` to the list to keep them. The plugin checks for local snippet edits on every poll, since Obsidian reports no events for its config folder. The API key sits in `.obsidian/plugins/obsidian-agent/data.json`; the sync state stays in Obsidian's per-device storage.
 
-Give the plugin a vault that nothing else syncs. Running it and iCloud on the same vault means two sync engines fight over the same files. On the iPhone, create a new vault with "Store in iCloud" off, then install and enable the plugin. With an empty vault it downloads everything; files that already exist and differ become conflict copies.
+Give the plugin a vault that nothing else syncs, neither iCloud nor Obsidian Sync. Two sync engines on one vault fight over the same files. On the iPhone, create a new vault with "Store in iCloud" off, then install and enable the plugin. With an empty vault it downloads everything; files that already exist and differ become conflict copies.
 
 Build it:
 
@@ -243,17 +244,18 @@ git push origin 0.1.0
 
 Then, in Obsidian, open Settings, Community plugins, enable "obsidian-agent sync", and in its settings enter the server URL and the sync API key (`OA_SYNC_API_KEY`). "Apply and sync" starts it. The device name defaults to `iphone` and shows in the server's change log.
 
-## iCloud settings that matter
+## The `.obsidian` folder
 
-- macOS: in Finder, right-click the vault folder and choose "Keep Downloaded". Windows: "Always keep on this device". Evicted files are placeholders, and the client skips them rather than treating them as deleted, but a vault that is fully on disk avoids surprises.
-- `.obsidian/` does not sync through the server unless you pass `--sync-obsidian-config`. iCloud already carries it between personal devices. Turn it on for the work laptop if you want the same plugins there. CSS snippets in `.obsidian/snippets/` sync either way, unless `--only` leaves them out; pass `--ignore '.obsidian/snippets/**'` to keep them local.
+The client daemon leaves `.obsidian/` alone unless you pass `--sync-obsidian-config`. Pass it on each computer that should share the same plugins, themes and settings. The plugin never syncs `.obsidian/`. CSS snippets in `.obsidian/snippets/` are the exception and sync everywhere, unless `--only` leaves them out; pass `--ignore '.obsidian/snippets/**'` to keep them local.
+
+Keep the vault folder off cloud drives that evict files, like iCloud Drive or OneDrive. The client skips evicted placeholders rather than treating them as deleted, but a vault that is fully on disk avoids surprises.
 
 ## How sync works
 
 The server keeps one row per path (hash, revision) plus an append-only log, and every version's bytes in a content-addressed blob store. Each client remembers the hash and revision it last agreed on with the server for each path, and keeps the agreed text as a merge base.
 
 - A local file whose hash differs from the agreed one has local edits. The client uploads it with `x-oa-base: <agreed hash>`.
-- The server accepts if the base matches. If the server already holds the exact same bytes, it accepts that as a no-op. That rule makes iCloud's duplicate delivery harmless: two devices pushing the same edit produce one revision.
+- The server accepts if the base matches. If the server already holds the exact same bytes, it accepts that as a no-op. That rule makes a repeated upload harmless: a client that retries after a lost response gets its own revision back instead of a conflict.
 - Otherwise the server answers 409 with its current version. The client three-way merges text files against the agreed base. When the merge is clean, it pushes the merged result. When edits overlap, or the file is binary, the server's version keeps the path and the local copy becomes `Note (conflict <device> <date>).md`.
 - An edit beats a delete on either side.
 - The server pushes new revision numbers over SSE (`/api/events`). Clients pull on each event, every 60 seconds, and do a full scan every 5 minutes.
@@ -292,7 +294,6 @@ Conventions:
 
 ## Not done yet
 
-- Guard against iCloud delivering an older version after a newer one was pulled. The client would push it as a fresh edit. The old version stays in history and `revert_note` recovers it.
 - Windows service and macOS installers.
 - Full-text index (`tantivy`), backlinks, and link rewriting in `move_note`. `search` is a plain substring scan today.
 - Garbage collection of old blobs.
