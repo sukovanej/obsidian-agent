@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The server exports OpenTelemetry traces and metrics over OTLP/HTTP when the standard `OTEL_EXPORTER_OTLP_*` variables are set. It opens a span for every HTTP request and MCP tool call, continuing a caller's W3C `traceparent`, and records request and tool call durations, sync writes by outcome, rescan changes and open change feeds. Export is off by default, and nothing exported contains note paths or content.
 
+### Removed
+
+- The droplet provisioning: `deploy/provision.sh`, its pinned tools, the systemd units, the Caddyfile and the `server:provision`, `server:deploy`, `server:keys` and `server:logs` tasks. The README's "Run the server" section lists what the server needs. `build:server` still builds a static Linux binary, and the launchd plist for macOS clients stays in `deploy/launchd/`.
+
 ### Fixed
 
 - The server stops within seconds of SIGTERM. Before, each connected daemon's `/api/events` stream held graceful shutdown open, so every restart or deploy waited for systemd's 90-second stop timeout and a SIGKILL. The streams now end on shutdown, and requests still open 10 seconds later no longer keep the process alive.

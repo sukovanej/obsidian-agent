@@ -24,7 +24,7 @@ The iPhone can't run the daemon, so phone edits reach the server only when one o
 
 `plugin/` is an Obsidian plugin that syncs a vault on the iPhone (or any Obsidian) straight with the server.
 
-`deploy/` has the droplet provisioning script, its pinned tools, systemd units, the Caddyfile and a launchd plist for macOS clients.
+`deploy/launchd/` has a launchd plist for macOS clients.
 
 ## Quick start
 
@@ -99,64 +99,25 @@ Tools: `list_notes`, `read_note`, `write_note`, `append_note`, `edit_note`, `mov
 
 Each MCP write is logged as a revision by device `mcp`. The daemons pull it within a second, and `revert_note` undoes it.
 
-## Deploy on a droplet
+## Run the server
 
-Provisioning runs from your machine over SSH. It cross-compiles a static Linux binary locally (Rust, zig and cargo-zigbuild, all pinned in `mise.toml`), so the droplet needs no Rust toolchain or compiler.
+The server is the same `obsidian-agent` binary. Each GitHub release has a static Linux build for x86_64 and ARM (`obsidian-agent-<arch>-unknown-linux-musl`, with a `.sha256` file), and `mise run build:server` cross-compiles one locally. The server needs:
 
-1. Create an Ubuntu droplet and point a DNS name at it.
-2. Tell mise where it is, in `mise.local.toml` (git-ignored):
-
-   ```toml
-   [env]
-   OA_SSH = "root@203.0.113.10"
-   OA_PUBLIC_HOST = "vault.example.com"
-   ```
-
-3. Provision:
-
-   ```bash
-   mise run server:provision
-   ```
-
-4. Read the generated API keys:
-
-   ```bash
-   mise run server:keys
-   ```
-
-`server:provision` uploads `deploy/` and the binary, then runs `deploy/provision.sh` on the droplet. On every server the script:
-
-- creates an `obsidian-agent` system user and installs the binary and its systemd unit
-- generates the two API keys into `/etc/obsidian-agent/obsidian-agent.env` on the first run only (mode 0640, readable by the service user)
-- writes the site to `/etc/caddy/sites/obsidian-agent.caddy`, validates the whole Caddy config, and rolls the site file back if validation fails
-- checks `/health` locally, and `server:provision` then checks `https://$OA_PUBLIC_HOST/health` from your machine
-
-What happens to Caddy depends on the server:
-
-- **No Caddy yet.** The script installs mise itself (pinned by version and SHA-256 checksum), then the Caddy pinned in `deploy/mise.toml` under `/opt/mise`. It adds a `caddy` user, its own `caddy.service` and a main Caddyfile that imports `/etc/caddy/sites/*.caddy`.
-- **Caddy already runs there** (for example from apt, serving other sites). The script leaves its binary, unit and main Caddyfile alone and runs `systemctl reload caddy`, so the other sites keep serving. The main Caddyfile must contain `import /etc/caddy/sites/*.caddy`; the script stops and says so if it doesn't. mise is not installed in this case.
-
-Running it again is safe and keeps the keys. To upgrade the pinned Caddy or mise, change the version and run `server:provision` again.
-
-Other tasks:
+- two API keys of at least 32 characters each, from `obsidian-agent gen-key`: `OA_SYNC_API_KEY` for the client daemons and the plugin, `OA_MCP_API_KEY` for Claude
+- `OA_PUBLIC_HOSTS`, the host name(s) the MCP endpoint is reached at; it rejects `Host` headers outside loopback and these
+- a data folder, writable by the service user
 
 ```bash
-mise run server:deploy
+obsidian-agent server --data-dir /var/lib/obsidian-agent --listen 127.0.0.1:8787
 ```
 
-```bash
-mise run server:logs
-```
+It speaks plain HTTP, so put Caddy or another TLS proxy in front, with response buffering off: the change feed and MCP use server-sent events. In Caddy that's `flush_interval -1` in the `reverse_proxy` block. `GET /health` answers without a key. Server mode never updates itself.
 
-`server:deploy` builds and ships a new binary and restarts the service. `server:logs` follows the journal of both services.
-
-For an ARM server, set `OA_SERVER_TARGET = "aarch64-unknown-linux-musl"` in `mise.local.toml`.
-
-The MCP endpoint rejects `Host` headers outside loopback and `OA_PUBLIC_HOST`. The server also rescans its vault folder every 10 seconds, so you can run Claude Code on the droplet in `/var/lib/obsidian-agent/vault` and its edits sync like any other.
+The server rescans its vault folder (`<data-dir>/vault` unless `--vault` says otherwise) every 10 seconds, so you can run Claude Code in that folder on the server and its edits sync like any other.
 
 ## Traces and metrics
 
-The server can export OpenTelemetry traces and metrics over OTLP/HTTP (protobuf). Export is off by default. Set the standard OpenTelemetry variables to turn it on, for example in `/etc/obsidian-agent/obsidian-agent.env` on the droplet:
+The server can export OpenTelemetry traces and metrics over OTLP/HTTP (protobuf). Export is off by default. Set the standard OpenTelemetry variables to turn it on, for example in the service's environment file:
 
 ```bash
 OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.example.com
@@ -280,7 +241,7 @@ git push origin 0.1.0
 
 `.github/workflows/release.yml` checks that the tag matches both versions, runs the plugin tests, builds the client binaries, and publishes one release with all of them plus `main.js` and `manifest.json`. A tag with a suffix, like `0.2.0-beta.1`, becomes a pre-release: BRAT can install it, the daemons ignore it. A pull request that changes the workflow, `Cargo.toml` or `Cargo.lock` runs the builds, smoke-tests every binary (the Intel one under Rosetta, the ARM Linux one on an ARM runner) and publishes nothing.
 
-Then, in Obsidian, open Settings, Community plugins, enable "obsidian-agent sync", and in its settings enter the server URL and the sync API key (`mise run server:keys`, the `OA_SYNC_API_KEY` line). "Apply and sync" starts it. The device name defaults to `iphone` and shows in the server's change log.
+Then, in Obsidian, open Settings, Community plugins, enable "obsidian-agent sync", and in its settings enter the server URL and the sync API key (`OA_SYNC_API_KEY`). "Apply and sync" starts it. The device name defaults to `iphone` and shows in the server's change log.
 
 ## iCloud settings that matter
 
@@ -307,7 +268,7 @@ Everything runs through mise tasks with pinned tools. `mise tasks` lists them.
 mise run check
 ```
 
-`check` runs what CI runs: it fails on a test in `src/` (Rust or plugin), shellcheck findings in `install.sh` and `deploy/`, unformatted code, any clippy warning, a rustdoc warning or a failing test. The pieces on their own:
+`check` runs what CI runs: it fails on a test in `src/` (Rust or plugin), shellcheck findings in `install.sh`, unformatted code, any clippy warning, a rustdoc warning or a failing test. The pieces on their own:
 
 ```bash
 mise run fmt
