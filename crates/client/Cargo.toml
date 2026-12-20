@@ -14,15 +14,18 @@ notify.workspace = true
 notify-debouncer-full.workspace = true
 reqwest.workspace = true
 rusqlite.workspace = true
+semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 walkdir.workspace = true
 
 [dev-dependencies]
+axum.workspace = true
 obsidian-agent-server.workspace = true
-tempfile.workspace = true
 tokio-util.workspace = true
 reqwest.workspace = true
 

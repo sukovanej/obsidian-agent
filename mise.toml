@@ -51,8 +51,8 @@ fi
 '''
 
 [tasks."lint:shell"]
-description = "Shellcheck the deploy scripts"
-run = "shellcheck deploy/*.sh"
+description = "Shellcheck the deploy scripts and install.sh"
+run = "shellcheck install.sh deploy/*.sh"
 
 [tasks.check]
 description = "Everything CI runs"
