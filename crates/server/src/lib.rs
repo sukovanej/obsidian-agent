@@ -5,6 +5,7 @@ pub mod api;
 pub mod auth;
 pub mod mcp;
 pub mod store;
+pub mod telemetry;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -52,6 +53,7 @@ pub struct AppState {
     events: broadcast::Sender<u64>,
     /// Ends the long-lived event streams when the server stops.
     shutdown: CancellationToken,
+    metrics: telemetry::Metrics,
 }
 
 impl AppState {
@@ -61,6 +63,7 @@ impl AppState {
             store: Arc::new(Mutex::new(store)),
             events,
             shutdown,
+            metrics: telemetry::Metrics::from_global(),
         }
     }
 
@@ -132,6 +135,10 @@ pub fn app(state: &AppState, config: &ServerConfig, shutdown: &CancellationToken
         .route("/health", get(|| async { "ok" }))
         .merge(sync)
         .merge(mcp)
+        .layer(middleware::from_fn_with_state(
+            state.metrics.clone(),
+            telemetry::http,
+        ))
 }
 
 /// Open the store, pick up offline edits, and serve until `shutdown` fires.
@@ -203,6 +210,7 @@ async fn rescan_loop(state: AppState, every: Duration, shutdown: CancellationTok
         match state.with_store(Store::reconcile).await {
             Ok(changed) => {
                 if let Some(last) = changed.last() {
+                    state.metrics.rescan_changes(changed.len());
                     tracing::info!(
                         count = changed.len(),
                         "picked up direct edits in the vault folder"

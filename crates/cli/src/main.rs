@@ -11,7 +11,8 @@ use obsidian_agent_client::{ClientConfig, update};
 use obsidian_agent_core::content_hash;
 use obsidian_agent_core::ignore::IgnoreConfig;
 use obsidian_agent_server::{ApiKey, ServerConfig};
-use tracing_subscriber::EnvFilter;
+
+mod telemetry;
 
 /// Sync Obsidian vaults through your own server and give Claude MCP access to them.
 #[derive(Parser)]
@@ -105,13 +106,19 @@ const TRIAL_PERIOD: Duration = Duration::from_mins(2);
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
-        )
-        .init();
-    match Cli::parse().command {
-        Command::Server(args) => server(args).await,
+    let command = Cli::parse().command;
+    // Only the server exports traces and metrics, when the OTEL_* variables
+    // ask for it.
+    let telemetry = telemetry::init(
+        matches!(command, Command::Server(_)),
+        "obsidian-agent-server",
+    )?;
+    match command {
+        Command::Server(args) => {
+            let result = server(args).await;
+            telemetry.shutdown().await;
+            result
+        }
         Command::Client(args) => client(args).await,
         Command::GenKey => {
             let mut stdout = std::io::stdout().lock();
