@@ -1344,7 +1344,7 @@ dependencies = [
 
 [[package]]
 name = "obsidian-agent"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1362,7 +1362,7 @@ dependencies = [
 
 [[package]]
 name = "obsidian-agent-client"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1387,7 +1387,7 @@ dependencies = [
 
 [[package]]
 name = "obsidian-agent-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "blake3",
  "diffy",
@@ -1400,7 +1400,7 @@ dependencies = [
 
 [[package]]
 name = "obsidian-agent-server"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1425,7 +1425,7 @@ dependencies = [
 
 [[package]]
 name = "obsidian-agent-wasm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "obsidian-agent-core",
  "wasm-bindgen",
