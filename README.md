@@ -163,7 +163,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.example.com
 OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer%20TOKEN
 ```
 
-A signal is exported when `OTEL_EXPORTER_OTLP_ENDPOINT` or its own endpoint (`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`) is set, or when `OTEL_TRACES_EXPORTER` or `OTEL_METRICS_EXPORTER` is `otlp`. Setting either of those to `none` turns that signal off, and `OTEL_SDK_DISABLED=true` turns off both. The server refuses to start if `OTEL_EXPORTER_OTLP_PROTOCOL` asks for anything but `http/protobuf`, since sending HTTP to a collector's gRPC port would fail silently. The other `OTEL_EXPORTER_OTLP_*`, `OTEL_BSP_*` and `OTEL_METRIC_EXPORT_INTERVAL` variables work as the OpenTelemetry spec describes. `service.name` defaults to `obsidian-agent-server`; `OTEL_SERVICE_NAME` or `OTEL_RESOURCE_ATTRIBUTES` override it.
+A signal is exported when `OTEL_EXPORTER_OTLP_ENDPOINT` or its own endpoint (`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`) is set, or when `OTEL_TRACES_EXPORTER` or `OTEL_METRICS_EXPORTER` is `otlp`. Setting either of those to `none` turns that signal off, and `OTEL_SDK_DISABLED=true` turns off both. The server refuses to start if `OTEL_EXPORTER_OTLP_PROTOCOL` asks for anything but `http/protobuf`, since sending HTTP to a collector's gRPC port would fail silently. The exporter reads the other `OTEL_EXPORTER_OTLP_*` variables (headers, timeout, `gzip` compression), the batch span processor reads `OTEL_BSP_*`, and the metric reader reads `OTEL_METRIC_EXPORT_INTERVAL`. `service.name` defaults to `obsidian-agent-server`; `OTEL_SERVICE_NAME` or `OTEL_RESOURCE_ATTRIBUTES` override it.
 
 Spans:
 
@@ -180,7 +180,9 @@ Metrics:
 | `obsidian_agent.rescan.changes` | counter | |
 | `obsidian_agent.events.streams` | up-down counter of open `/api/events` feeds, about one per connected daemon | |
 
-No span or metric carries a note path, note content or search query. Routes appear as their template and tool calls by name only. The server's spans stay out of the console log. Only the server exports; the client daemon logs to stderr as before.
+No span or metric carries a note path, note content or search query. Routes appear as their template and tool calls by name only. Only the two kinds of span above are exported, with no log lines attached, whatever `RUST_LOG` says. Spans from dependencies, such as rmcp's, which hold whole MCP messages at trace level, stay out of the export. The server's spans also stay out of the console log. Only the server exports; the client daemon logs to stderr as before.
+
+Request spans start before the API key check, so a caller without a key still gets a span (and a 401), and its `traceparent` decides whether that request is sampled.
 
 ## Install the client
 

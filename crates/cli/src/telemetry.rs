@@ -43,13 +43,11 @@ pub(crate) fn init(export: bool, service: &str) -> Result<Telemetry> {
     // would prefix every log line.
     let console = tracing_subscriber::fmt::layer()
         .with_filter(env_filter().add_directive(format!("{SPAN_TARGET}=off").parse()?));
-    // The server's spans are exported whatever RUST_LOG says.
-    let exported = format!("{SPAN_TARGET}=info").parse()?;
     let otel = telemetry.tracer.as_ref().map(|provider| {
         let tracer = provider.tracer(obsidian_agent_server::telemetry::SCOPE);
         tracing_opentelemetry::layer()
             .with_tracer(tracer)
-            .with_filter(env_filter().add_directive(exported))
+            .with_filter(obsidian_agent_server::telemetry::export_filter())
     });
     tracing_subscriber::registry()
         .with(console)

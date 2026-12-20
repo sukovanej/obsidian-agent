@@ -47,7 +47,7 @@ globset = "0.4"
 notify = "8.2"
 notify-debouncer-full = "0.7"
 opentelemetry = { version = "0.33", default-features = false, features = ["trace", "metrics"] }
-opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "reqwest-blocking-client", "reqwest-rustls", "trace", "metrics"] }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "gzip-http", "reqwest-blocking-client", "reqwest-rustls", "trace", "metrics"] }
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace", "metrics"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream", "query", "http2"] }
 rmcp = { version = "3.12", features = ["server", "macros", "schemars", "transport-streamable-http-server"] }

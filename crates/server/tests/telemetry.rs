@@ -17,6 +17,7 @@ use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMete
 use opentelemetry_sdk::propagation::TraceContextPropagator;
 use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider, SpanData};
 use tokio_util::sync::CancellationToken;
+use tracing_subscriber::Layer as _;
 use tracing_subscriber::layer::SubscriberExt as _;
 
 const SYNC_KEY: &str = "sync-key-sync-key-sync-key-sync-key";
@@ -39,8 +40,12 @@ async fn exports_request_and_tool_spans_and_metrics() {
         .build();
     opentelemetry::global::set_meter_provider(meter_provider.clone());
     opentelemetry::global::set_text_map_propagator(TraceContextPropagator::new());
-    let subscriber = tracing_subscriber::registry()
-        .with(tracing_opentelemetry::layer().with_tracer(tracer_provider.tracer("test")));
+    // Filtered as the binary filters it.
+    let subscriber = tracing_subscriber::registry().with(
+        tracing_opentelemetry::layer()
+            .with_tracer(tracer_provider.tracer("test"))
+            .with_filter(obsidian_agent_server::telemetry::export_filter()),
+    );
     let _subscriber = tracing::subscriber::set_default(subscriber);
 
     let dir = tempfile::tempdir().unwrap();
@@ -86,6 +91,15 @@ async fn exports_request_and_tool_spans_and_metrics() {
         .await
         .unwrap();
     assert_eq!(response.status(), 404);
+    // A daemon with a stale key: the auth middleware logs the path.
+    let response = http
+        .put(format!("{url}/api/files/Secret/unauth.md"))
+        .bearer_auth("stale-key-stale-key-stale-key-stale")
+        .body("hello")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 401);
 
     // Two tool calls over MCP: one works, one fails.
     let session = mcp_session(&http, &url).await;
@@ -148,12 +162,32 @@ fn check_spans(spans: &[SpanData], session: &str) {
             .any(|s| attr(s, "error.type") == Some(Value::from("tool_error")))
     );
 
-    // Nothing exported names a note.
+    // Only the server's own spans: none of rmcp's, which carry whole MCP
+    // messages at trace level.
     for span in spans {
-        for kv in &span.attributes {
+        assert!(
+            ["GET", "PUT", "POST", "DELETE", "tools/call"]
+                .iter()
+                .any(|prefix| span.name.starts_with(prefix)),
+            "unexpected span {}",
+            span.name
+        );
+    }
+
+    // Nothing exported names a note, in attributes or in span events.
+    for span in spans {
+        let events = span.events.iter().flat_map(|e| {
+            std::iter::once(e.name.to_string())
+                .chain(e.attributes.iter().map(|kv| kv.value.as_str().into_owned()))
+        });
+        let attributes = span
+            .attributes
+            .iter()
+            .map(|kv| kv.value.as_str().into_owned());
+        for value in attributes.chain(events) {
             assert!(
-                !kv.value.as_str().contains("Secret"),
-                "{} leaks a path: {kv:?}",
+                !value.contains("Secret"),
+                "{} leaks a path: {value}",
                 span.name
             );
         }

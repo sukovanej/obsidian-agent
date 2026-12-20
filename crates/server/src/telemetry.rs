@@ -22,9 +22,10 @@ use opentelemetry::propagation::Extractor;
 use opentelemetry::trace::TraceContextExt as _;
 use opentelemetry::{InstrumentationScope, KeyValue};
 use tracing::Instrument as _;
-use tracing::Span;
 use tracing::field::Empty;
+use tracing::{Level, Span};
 use tracing_opentelemetry::OpenTelemetrySpanExt as _;
+use tracing_subscriber::filter::Targets;
 
 /// Target of the spans this module opens. The binary keeps them out of the
 /// console log, where their attributes would only add noise.
@@ -32,6 +33,17 @@ pub const SPAN_TARGET: &str = "obsidian_agent::otel";
 
 /// Name of the instrumentation scope of every span and metric here.
 pub const SCOPE: &str = "obsidian-agent-server";
+
+/// Filter for the `tracing-opentelemetry` layer: the spans of this module
+/// and nothing else, whatever `RUST_LOG` says.
+///
+/// The layer attaches every event it lets through to the enclosing span, so
+/// log lines such as the auth middleware's rejection, which names the path,
+/// would otherwise be exported. Spans of dependencies are left out too:
+/// rmcp's carry whole MCP messages at trace level.
+pub fn export_filter() -> Targets {
+    Targets::new().with_target(SPAN_TARGET, Level::INFO)
+}
 
 /// Histogram bucket boundaries in seconds, from the OpenTelemetry HTTP
 /// semantic conventions.
