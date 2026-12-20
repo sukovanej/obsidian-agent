@@ -123,8 +123,12 @@ pub async fn events(
         msg.ok()
             .map(|rev| Ok(Event::default().data(rev.to_string())))
     });
-    Ok(Sse::new(initial.chain(updates))
-        .keep_alive(KeepAlive::new().interval(Duration::from_secs(20))))
+    // Ends when the server shuts down; otherwise every connected daemon would
+    // hold graceful shutdown open forever.
+    let stream = initial
+        .chain(updates)
+        .take_until(state.shutdown.clone().cancelled_owned());
+    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(20))))
 }
 
 impl AppState {
